@@ -28,8 +28,43 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+const USER_KEY_STORAGE = "medguide_user_ai_settings";
+
+function getUserAiConfig() {
+  try {
+    const raw = localStorage.getItem(USER_KEY_STORAGE);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveUserAiConfig(cfg) {
+  try {
+    localStorage.setItem(USER_KEY_STORAGE, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function maskKeyLocal(key) {
+  const k = String(key || "").trim();
+  if (!k) return "";
+  if (k.length <= 8) return "*".repeat(k.length);
+  return `${k.slice(0, 4)}...${k.slice(-4)}`;
+}
+
 async function apiFetch(url, options = {}) {
-  const resp = await fetch(url, options);
+  const userCfg = getUserAiConfig();
+  const headers = new Headers(options.headers || {});
+  const activeProv = userCfg.ai_provider || state.settings?.ai_provider || "gemini";
+  const activeKey = activeProv === "openai" ? userCfg.openai_api_key : userCfg.gemini_api_key;
+  const activeModel = activeProv === "openai" ? userCfg.openai_model : userCfg.gemini_model;
+  if (activeProv) headers.set("X-AI-Provider", activeProv);
+  if (activeKey) headers.set("X-AI-API-Key", activeKey);
+  if (activeModel) headers.set("X-AI-Model", activeModel);
+
+  const resp = await fetch(url, { ...options, headers });
   const contentType = resp.headers.get("content-type") || "";
   const data = contentType.includes("application/json") ? await resp.json() : await resp.text();
   if (!resp.ok) {
@@ -136,21 +171,38 @@ function initTabs() {
 // ---- Settings ----
 async function loadSettings() {
   const s = await apiFetch("/api/settings");
-  state.settings = s;
+  const localCfg = getUserAiConfig();
 
-  const providerLabel = s.ai_provider === "openai" ? "OpenAI (ChatGPT)" : "Gemini";
+  const activeProvider = localCfg.ai_provider || s.ai_provider || "gemini";
+  const geminiModel = localCfg.gemini_model || s.gemini_model || "gemini-2.5-flash";
+  const openaiModel = localCfg.openai_model || s.openai_model || "gpt-4o-mini";
+  const geminiConfigured = Boolean(localCfg.gemini_api_key) || s.gemini_configured;
+  const openaiConfigured = Boolean(localCfg.openai_api_key) || s.openai_configured;
+  const geminiMasked = localCfg.gemini_api_key ? maskKeyLocal(localCfg.gemini_api_key) : s.gemini_key_masked;
+  const openaiMasked = localCfg.openai_api_key ? maskKeyLocal(localCfg.openai_api_key) : s.openai_key_masked;
+
+  state.settings = {
+    ...s,
+    ai_provider: activeProvider,
+    gemini_model: geminiModel,
+    openai_model: openaiModel,
+    gemini_configured: geminiConfigured,
+    openai_configured: openaiConfigured,
+  };
+
+  const providerLabel = activeProvider === "openai" ? "OpenAI (ChatGPT)" : "Gemini";
   $("header-provider-badge").textContent = providerLabel;
-  $("set-provider").value = s.ai_provider;
-  $("set-gemini-model").value = s.gemini_model || "gemini-2.5-flash";
-  $("set-openai-model").value = s.openai_model || "gpt-4o-mini";
+  $("set-provider").value = activeProvider;
+  $("set-gemini-model").value = geminiModel;
+  $("set-openai-model").value = openaiModel;
 
-  $("gemini-key-status").textContent = s.gemini_configured ? `Saved (${s.gemini_key_masked})` : "Not set";
-  $("gemini-key-status").className = `badge ${s.gemini_configured ? "badge-success" : "badge-muted"}`;
+  $("gemini-key-status").textContent = geminiConfigured ? `Saved (${geminiMasked})` : "Not set";
+  $("gemini-key-status").className = `badge ${geminiConfigured ? "badge-success" : "badge-muted"}`;
 
-  $("openai-key-status").textContent = s.openai_configured ? `Saved (${s.openai_key_masked})` : "Not set";
-  $("openai-key-status").className = `badge ${s.openai_configured ? "badge-success" : "badge-muted"}`;
+  $("openai-key-status").textContent = openaiConfigured ? `Saved (${openaiMasked})` : "Not set";
+  $("openai-key-status").className = `badge ${openaiConfigured ? "badge-success" : "badge-muted"}`;
 
-  const activeConfigured = s.ai_provider === "openai" ? s.openai_configured : s.gemini_configured;
+  const activeConfigured = activeProvider === "openai" ? openaiConfigured : geminiConfigured;
   $("banner-provider-name").textContent = providerLabel;
   $("api-key-banner").classList.toggle("hidden", activeConfigured);
 }
@@ -175,17 +227,45 @@ function initSettingsModal() {
   $("btn-close-settings").addEventListener("click", () => modal.close());
   $("btn-cancel-settings").addEventListener("click", () => modal.close());
 
+  $("btn-clear-keys").addEventListener("click", async () => {
+    saveUserAiConfig({ ai_provider: $("set-provider").value });
+    if (!state.settings?.ephemeral_storage) {
+      await apiFetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gemini_api_key: "", openai_api_key: "" }),
+      });
+    }
+    $("set-gemini-key").value = "";
+    $("set-openai-key").value = "";
+    await loadSettings();
+    showSettingsFeedback("Saved API keys cleared.", true);
+  });
+
   $("form-settings").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const payload = {
-      ai_provider: $("set-provider").value,
-      gemini_model: $("set-gemini-model").value.trim(),
-      openai_model: $("set-openai-model").value.trim(),
-    };
+    const existing = getUserAiConfig();
     const gKey = $("set-gemini-key").value.trim();
     const oKey = $("set-openai-key").value.trim();
-    if (gKey) payload.gemini_api_key = gKey;
-    if (oKey) payload.openai_api_key = oKey;
+    const nextCfg = {
+      ...existing,
+      ai_provider: $("set-provider").value,
+      gemini_model: $("set-gemini-model").value.trim() || "gemini-2.5-flash",
+      openai_model: $("set-openai-model").value.trim() || "gpt-4o-mini",
+    };
+    if (gKey) nextCfg.gemini_api_key = gKey;
+    if (oKey) nextCfg.openai_api_key = oKey;
+    saveUserAiConfig(nextCfg);
+
+    const payload = {
+      ai_provider: nextCfg.ai_provider,
+      gemini_model: nextCfg.gemini_model,
+      openai_model: nextCfg.openai_model,
+    };
+    if (!state.settings?.ephemeral_storage) {
+      if (gKey) payload.gemini_api_key = gKey;
+      if (oKey) payload.openai_api_key = oKey;
+    }
 
     try {
       await apiFetch("/api/settings", {
@@ -194,7 +274,7 @@ function initSettingsModal() {
         body: JSON.stringify(payload),
       });
       await loadSettings();
-      showSettingsFeedback("Settings saved locally.", true);
+      showSettingsFeedback("Your API settings have been saved in your browser.", true);
     } catch (err) {
       showSettingsFeedback(err.message, false);
     }
@@ -202,13 +282,14 @@ function initSettingsModal() {
 
   $("btn-test-gemini").addEventListener("click", async () => {
     showSettingsFeedback("Testing Gemini API connection...", true);
+    const localCfg = getUserAiConfig();
     try {
       const res = await apiFetch("/api/settings/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "gemini",
-          api_key: $("set-gemini-key").value.trim() || null,
+          api_key: $("set-gemini-key").value.trim() || localCfg.gemini_api_key || null,
           model: $("set-gemini-model").value.trim() || null,
         }),
       });
@@ -220,13 +301,14 @@ function initSettingsModal() {
 
   $("btn-test-openai").addEventListener("click", async () => {
     showSettingsFeedback("Testing OpenAI API connection...", true);
+    const localCfg = getUserAiConfig();
     try {
       const res = await apiFetch("/api/settings/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "openai",
-          api_key: $("set-openai-key").value.trim() || null,
+          api_key: $("set-openai-key").value.trim() || localCfg.openai_api_key || null,
           model: $("set-openai-model").value.trim() || null,
         }),
       });

@@ -5,12 +5,12 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 
 from app.config import UPLOADS_DIR, ensure_directories
 from app.database import db
 from app.models import DoseLogRequest, ManualPrescriptionRequest, PrescriptionTextParseRequest
-from app.providers.factory import get_active_provider
+from app.providers.factory import get_provider_for_request
 from app.services.prescription_service import (
     build_schedule_for_date,
     generate_ics_calendar,
@@ -54,6 +54,7 @@ def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
 
 @router.post("/prescriptions/upload")
 async def upload_and_parse_prescription(
+    request: Request,
     file: UploadFile = File(...),
     save: bool = Form(True),
 ) -> dict:
@@ -88,7 +89,7 @@ async def upload_and_parse_prescription(
     stored_path = UPLOADS_DIR / stored_name
     stored_path.write_bytes(file_bytes)
 
-    provider = get_active_provider(db)
+    provider = get_provider_for_request(request, db)
     parsed = await parse_prescription_document(provider, file_bytes, mime)
 
     if save and parsed.get("medications"):
@@ -109,10 +110,10 @@ async def upload_and_parse_prescription(
 
 
 @router.post("/prescriptions/parse-text")
-async def parse_text_prescription(payload: PrescriptionTextParseRequest) -> dict:
+async def parse_text_prescription(payload: PrescriptionTextParseRequest, request: Request) -> dict:
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Prescription text cannot be empty.")
-    provider = get_active_provider(db)
+    provider = get_provider_for_request(request, db)
     parsed = await parse_prescription_text(provider, payload.text)
     if payload.save and parsed.get("medications"):
         saved = db.create_prescription_with_meds(

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.database import db
 from app.models import ChatRequest
-from app.providers.factory import get_active_provider
+from app.providers.factory import get_provider_for_request
 from app.services.agent_service import process_chat_turn, process_voice_turn
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -24,10 +24,10 @@ def clear_chat_history() -> dict:
 
 
 @router.post("/message")
-async def send_text_message(payload: ChatRequest) -> dict:
+async def send_text_message(payload: ChatRequest, request: Request) -> dict:
     if not payload.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
-    provider = get_active_provider(db)
+    provider = get_provider_for_request(request, db)
     return await process_chat_turn(
         provider=provider,
         message=payload.message,
@@ -40,6 +40,7 @@ async def send_text_message(payload: ChatRequest) -> dict:
 
 @router.post("/voice")
 async def send_voice_message(
+    request: Request,
     audio: UploadFile = File(...),
     latitude: float | None = Form(default=None),
     longitude: float | None = Form(default=None),
@@ -52,7 +53,7 @@ async def send_voice_message(
         raise HTTPException(status_code=400, detail="Audio recording exceeds 20 MB limit.")
 
     mime_type = audio.content_type or "audio/webm"
-    provider = get_active_provider(db)
+    provider = get_provider_for_request(request, db)
     return await process_voice_turn(
         provider=provider,
         audio_bytes=audio_bytes,

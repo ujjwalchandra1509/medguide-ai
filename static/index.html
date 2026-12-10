@@ -389,7 +389,7 @@
         <h2>AI Provider &amp; API Key Settings</h2>
         <button type="button" id="btn-close-settings" class="btn btn-ghost btn-sm">✕</button>
       </div>
-      <p class="muted small">Keep it on <strong>Gemini</strong> right now, or switch to <strong>OpenAI (ChatGPT)</strong> anytime. Keys are stored locally in SQLite on this machine.</p>
+      <p class="muted small">Enter your own API key to use <strong>Gemini</strong> (default) or switch to <strong>OpenAI (ChatGPT)</strong> anytime. Keys stay private in your browser and are never shared with other users.</p>
 
       <label class="field">
         <span>Active AI Provider</span>
@@ -444,8 +444,11 @@
       <div id="settings-feedback" class="feedback hidden"></div>
 
       <div class="row-between">
-        <button type="button" id="btn-cancel-settings" class="btn btn-ghost">Close</button>
-        <button type="submit" id="btn-save-settings" class="btn btn-primary">Save Settings</button>
+        <button type="button" id="btn-clear-keys" class="btn btn-danger btn-sm">Clear Keys</button>
+        <div class="header-controls">
+          <button type="button" id="btn-cancel-settings" class="btn btn-ghost">Close</button>
+          <button type="submit" id="btn-save-settings" class="btn btn-primary">Save Settings</button>
+        </div>
       </div>
     </form>
   </dialog>

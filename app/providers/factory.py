@@ -1,6 +1,8 @@
-"""Factory to resolve the active AI provider from saved settings."""
+"""Factory to resolve the active AI provider from request headers or saved settings."""
 
 from __future__ import annotations
+
+from fastapi import Request
 
 from app.config import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL
 from app.database import Database, db as default_db
@@ -37,3 +39,31 @@ def get_active_provider(database: Database = default_db) -> LLMProvider:
     settings = database.get_settings()
     active_name = settings.get("ai_provider", "gemini").strip().lower() or "gemini"
     return get_provider_by_name(active_name, database=database)
+
+
+def get_provider_for_request(
+    request: Request,
+    database: Database = default_db,
+) -> LLMProvider:
+    """Resolve provider from per-user request headers first, falling back to saved settings."""
+    header_provider = (request.headers.get("X-AI-Provider") or "").strip().lower()
+    header_key = (request.headers.get("X-AI-API-Key") or "").strip()
+    header_model = (request.headers.get("X-AI-Model") or "").strip() or None
+
+    if header_key:
+        provider_name = header_provider or database.get_settings().get("ai_provider", "gemini")
+        return get_provider_by_name(
+            provider_name=provider_name,
+            api_key=header_key,
+            model=header_model,
+            database=database,
+        )
+
+    if header_provider:
+        return get_provider_by_name(
+            provider_name=header_provider,
+            model=header_model,
+            database=database,
+        )
+
+    return get_active_provider(database=database)

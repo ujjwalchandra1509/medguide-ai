@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.database import db
 from app.models import MedicalRecordCreate, PatientProfileUpdate, SymptomAssessRequest
-from app.providers.factory import get_active_provider
+from app.providers.factory import get_provider_for_request
 from app.services.records_service import assess_symptoms_with_ai
 
 router = APIRouter(prefix="/api", tags=["records"])
@@ -49,10 +49,10 @@ def list_symptom_logs(limit: int = Query(default=20, ge=1, le=100)) -> dict:
 
 
 @router.post("/symptoms/assess")
-async def assess_symptoms(payload: SymptomAssessRequest) -> dict:
+async def assess_symptoms(payload: SymptomAssessRequest, request: Request) -> dict:
     if not payload.symptoms.strip():
         raise HTTPException(status_code=400, detail="Please describe your symptoms.")
-    provider = get_active_provider(db)
+    provider = get_provider_for_request(request, db)
     assessment = await assess_symptoms_with_ai(
         provider=provider,
         symptoms=payload.symptoms.strip(),

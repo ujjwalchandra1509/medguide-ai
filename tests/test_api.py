@@ -123,9 +123,9 @@ def test_health_and_settings_endpoints(client):
 
 def test_prescription_parse_schedule_and_symptom_flow(client, monkeypatch):
     fake_provider = FakeMultilingualProvider()
-    monkeypatch.setattr("app.routers.prescriptions.get_active_provider", lambda _db: fake_provider)
-    monkeypatch.setattr("app.routers.records.get_active_provider", lambda _db: fake_provider)
-    monkeypatch.setattr("app.routers.chat.get_active_provider", lambda _db: fake_provider)
+    monkeypatch.setattr("app.routers.prescriptions.get_provider_for_request", lambda _req, _db: fake_provider)
+    monkeypatch.setattr("app.routers.records.get_provider_for_request", lambda _req, _db: fake_provider)
+    monkeypatch.setattr("app.routers.chat.get_provider_for_request", lambda _req, _db: fake_provider)
 
     # 1. Parse text prescription & save
     rx_res = client.post(
@@ -203,3 +203,23 @@ def test_prescription_parse_schedule_and_symptom_flow(client, monkeypatch):
     assert v_body["detected_language"] == "hi-IN"
     assert "Apollo Med Store" in v_body["reply_text"]
     assert len(v_body["nearby_places"]) == 1
+
+
+def test_per_request_user_api_key_headers(client):
+    from starlette.requests import Request
+    from app.providers.factory import get_provider_for_request
+    from app.providers.openai_provider import OpenAIProvider
+
+    scope = {
+        "type": "http",
+        "headers": [
+            (b"x-ai-provider", b"openai"),
+            (b"x-ai-api-key", b"sk-user-own-key-999"),
+            (b"x-ai-model", b"gpt-4o"),
+        ],
+    }
+    req = Request(scope)
+    provider = get_provider_for_request(req, db)
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.api_key == "sk-user-own-key-999"
+    assert provider.model == "gpt-4o"

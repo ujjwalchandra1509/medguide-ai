@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.config import IS_VERCEL
 from app.database import db
 from app.models import SettingsTestRequest, SettingsUpdateRequest
 from app.providers.factory import get_provider_by_name
@@ -32,6 +33,7 @@ def _format_settings_response(raw: dict[str, str]) -> dict:
         "openai_configured": bool(openai_key.strip()),
         "gemini_key_masked": _mask_key(gemini_key),
         "openai_key_masked": _mask_key(openai_key),
+        "ephemeral_storage": IS_VERCEL,
     }
 
 
@@ -45,12 +47,14 @@ def update_settings(payload: SettingsUpdateRequest) -> dict:
     updates: dict[str, str] = {}
     if payload.ai_provider is not None:
         updates["ai_provider"] = payload.ai_provider
-    if payload.gemini_api_key is not None:
-        updates["gemini_api_key"] = payload.gemini_api_key.strip()
+    # On ephemeral serverless hosts (Vercel), keep user API keys in their own browser rather than shared /tmp SQLite
+    if not IS_VERCEL:
+        if payload.gemini_api_key is not None:
+            updates["gemini_api_key"] = payload.gemini_api_key.strip()
+        if payload.openai_api_key is not None:
+            updates["openai_api_key"] = payload.openai_api_key.strip()
     if payload.gemini_model is not None and payload.gemini_model.strip():
         updates["gemini_model"] = payload.gemini_model.strip()
-    if payload.openai_api_key is not None:
-        updates["openai_api_key"] = payload.openai_api_key.strip()
     if payload.openai_model is not None and payload.openai_model.strip():
         updates["openai_model"] = payload.openai_model.strip()
     if payload.preferred_language is not None:
