@@ -54,10 +54,13 @@ class OpenAIProvider(LLMProvider):
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:
                 resp = await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
         except httpx.RequestError as exc:
-            raise ProviderError(f"Network error contacting OpenAI API: {exc}", status_code=502) from exc
+            msg = str(exc).replace(self.api_key, "[REDACTED]") if self.api_key else str(exc)
+            raise ProviderError(f"Network error contacting OpenAI API: {msg}", status_code=502) from exc
 
         if resp.status_code >= 400:
             detail = self._extract_error_detail(resp)
+            if self.api_key:
+                detail = detail.replace(self.api_key, "[REDACTED]")
             raise ProviderError(
                 f"OpenAI API error ({resp.status_code}): {detail}",
                 status_code=502 if resp.status_code >= 500 else 400,
@@ -163,10 +166,13 @@ class OpenAIProvider(LLMProvider):
                     data={"model": "whisper-1", "response_format": "verbose_json"},
                 )
         except httpx.RequestError as exc:
-            raise ProviderError(f"Network error contacting OpenAI Whisper API: {exc}", status_code=502) from exc
+            msg = str(exc).replace(self.api_key, "[REDACTED]") if self.api_key else str(exc)
+            raise ProviderError(f"Network error contacting OpenAI Whisper API: {msg}", status_code=502) from exc
 
         if resp.status_code >= 400:
             detail = self._extract_error_detail(resp)
+            if self.api_key:
+                detail = detail.replace(self.api_key, "[REDACTED]")
             raise ProviderError(f"OpenAI transcription error ({resp.status_code}): {detail}", status_code=400)
 
         t_data = resp.json()

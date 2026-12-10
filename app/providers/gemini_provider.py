@@ -55,10 +55,13 @@ class GeminiProvider(LLMProvider):
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:
                 resp = await client.post(url, headers=headers, json=payload)
         except httpx.RequestError as exc:
-            raise ProviderError(f"Network error contacting Gemini API: {exc}", status_code=502) from exc
+            msg = str(exc).replace(self.api_key, "[REDACTED]") if self.api_key else str(exc)
+            raise ProviderError(f"Network error contacting Gemini API: {msg}", status_code=502) from exc
 
         if resp.status_code >= 400:
             detail = self._extract_error_detail(resp)
+            if self.api_key:
+                detail = detail.replace(self.api_key, "[REDACTED]")
             raise ProviderError(
                 f"Gemini API error ({resp.status_code}): {detail}",
                 status_code=502 if resp.status_code >= 500 else 400,
