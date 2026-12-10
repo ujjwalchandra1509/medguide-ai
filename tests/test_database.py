@@ -1,0 +1,128 @@
+"""Unit tests for SQLite database, prescription schedule, and medical records context."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from app.database import Database
+from app.services.prescription_service import (
+    build_schedule_for_date,
+    generate_ics_calendar,
+    normalize_parsed_prescription,
+)
+from app.services.records_service import build_patient_context_text, retrieve_relevant_records
+
+
+def test_settings_default_gemini_and_switch(tmp_path):
+    db = Database(tmp_path / "test.db")
+    db.init_db()
+
+    settings = db.get_settings()
+    assert settings["ai_provider"] == "gemini"
+
+    db.update_settings({"ai_provider": "openai", "openai_api_key": "sk-test-12345678"})
+    updated = db.get_settings()
+    assert updated["ai_provider"] == "openai"
+    assert updated["openai_api_key"] == "sk-test-12345678"
+
+
+def test_prescription_schedule_and_dose_logging(tmp_path):
+    db = Database(tmp_path / "test.db")
+    db.init_db()
+    today_str = date.today().isoformat()
+
+    created = db.create_prescription_with_meds(
+        prescription={
+            "doctor_name": "Dr. Mehta",
+            "prescribed_date": today_str,
+            "diagnosis": "Viral fever",
+        },
+        medications=[
+            {
+                "name": "Paracetamol",
+                "dosage": "650mg",
+                "frequency_text": "1-0-1",
+                "times": ["08:00", "20:00"],
+                "meal_timing": "after_food",
+                "duration_days": 3,
+            }
+        ],
+    )
+    assert created["id"] == 1
+    assert len(created["medications"]) == 1
+
+    sched = build_schedule_for_date(today_str, database=db)
+    assert sched["summary"]["total"] == 2
+    assert sched["slots"][0]["scheduled_time"] == "08:00"
+    assert sched["slots"][1]["scheduled_time"] == "20:00"
+
+    med_id = created["medications"][0]["id"]
+    db.log_dose(med_id, today_str, "08:00", "taken")
+    sched_after = build_schedule_for_date(today_str, database=db)
+    assert sched_after["summary"]["taken"] == 1
+    assert sched_after["slots"][0]["status"] == "taken"
+
+    ics = generate_ics_calendar(database=db)
+    assert "BEGIN:VCALENDAR" in ics
+    assert "Take Paracetamol (650mg)" in ics
+
+
+def test_normalize_parsed_prescription_shorthand():
+    normalized = normalize_parsed_prescription(
+        {
+            "doctor_name": "Dr. Rao",
+            "medications": [
+                {
+                    "name": "Azithromycin",
+                    "dosage": "500mg",
+                    "frequency_text": "OD",
+                    "times": [],
+                    "meal_timing": "after food",
+                    "duration_days": "3",
+                },
+                {
+                    "name": "Cetirizine",
+                    "dosage": "10mg",
+                    "frequency_text": "HS",
+                    "times": [],
+                    "meal_timing": "bedtime",
+                },
+            ],
+        }
+    )
+    assert normalized["medications"][0]["times"] == ["08:00"]
+    assert normalized["medications"][0]["meal_timing"] == "after_food"
+    assert normalized["medications"][0]["duration_days"] == 3
+    assert normalized["medications"][1]["times"] == ["21:30"]
+
+
+def test_records_retrieval_and_context_building(tmp_path):
+    db = Database(tmp_path / "test.db")
+    db.init_db()
+    db.update_profile({"full_name": "Asha", "allergies": "Penicillin", "chronic_conditions": "Asthma"})
+    db.create_medical_record(
+        {
+            "record_date": "2025-11-10",
+            "record_type": "diagnosis",
+            "title": "Seasonal Asthma Flare",
+            "summary": "Wheezing and shortness of breath treated with inhaler.",
+            "tags": "respiratory, asthma, wheezing",
+        }
+    )
+    db.create_medical_record(
+        {
+            "record_date": "2025-05-01",
+            "record_type": "lab",
+            "title": "Routine Lipid Panel",
+            "summary": "Cholesterol within normal limits.",
+            "tags": "cholesterol",
+        }
+    )
+
+    relevant = retrieve_relevant_records("wheezing and asthma cough", database=db, limit=1)
+    assert len(relevant) == 1
+    assert relevant[0]["title"] == "Seasonal Asthma Flare"
+
+    ctx, _ = build_patient_context_text("wheezing", database=db)
+    assert "Penicillin" in ctx
+    assert "Seasonal Asthma Flare" in ctx

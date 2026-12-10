@@ -1,0 +1,184 @@
+"""Prescription management, AI document parsing, daily schedule, and ICS export endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
+
+from app.config import UPLOADS_DIR, ensure_directories
+from app.database import db
+from app.models import DoseLogRequest, ManualPrescriptionRequest, PrescriptionTextParseRequest
+from app.providers.factory import get_active_provider
+from app.services.prescription_service import (
+    build_schedule_for_date,
+    generate_ics_calendar,
+    parse_prescription_document,
+    parse_prescription_text,
+)
+
+router = APIRouter(prefix="/api", tags=["prescriptions"])
+
+ALLOWED_UPLOAD_MIMES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "application/pdf",
+}
+
+
+@router.get("/prescriptions")
+def list_prescriptions(active_only: bool = False) -> dict:
+    return {"prescriptions": db.list_prescriptions(active_only=active_only)}
+
+
+@router.post("/prescriptions")
+def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
+    if not payload.medications:
+        raise HTTPException(status_code=400, detail="Please include at least one medication.")
+    created = db.create_prescription_with_meds(
+        prescription={
+            "doctor_name": payload.doctor_name,
+            "clinic_name": payload.clinic_name,
+            "prescribed_date": payload.prescribed_date,
+            "diagnosis": payload.diagnosis,
+            "notes": payload.notes,
+            "raw_text": payload.raw_text,
+        },
+        medications=[m.model_dump() for m in payload.medications],
+    )
+    return {"prescription": created}
+
+
+@router.post("/prescriptions/upload")
+async def upload_and_parse_prescription(
+    file: UploadFile = File(...),
+    save: bool = Form(True),
+) -> dict:
+    mime = (file.content_type or "").split(";", 1)[0].strip().lower()
+    filename = file.filename or "prescription"
+    if not mime or mime == "application/octet-stream":
+        ext = Path(filename).suffix.lower()
+        mime_map = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".pdf": "application/pdf",
+        }
+        mime = mime_map.get(ext, "")
+
+    if mime not in ALLOWED_UPLOAD_MIMES:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Upload a PNG, JPG, WEBP image or PDF prescription.",
+        )
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(file_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 15 MB).")
+
+    ensure_directories()
+    safe_ext = Path(filename).suffix.lower() or ".bin"
+    stored_name = f"rx_{uuid.uuid4().hex[:12]}{safe_ext}"
+    stored_path = UPLOADS_DIR / stored_name
+    stored_path.write_bytes(file_bytes)
+
+    provider = get_active_provider(db)
+    parsed = await parse_prescription_document(provider, file_bytes, mime)
+
+    if save and parsed.get("medications"):
+        saved = db.create_prescription_with_meds(
+            prescription={
+                "doctor_name": parsed.get("doctor_name", ""),
+                "clinic_name": parsed.get("clinic_name", ""),
+                "prescribed_date": parsed.get("prescribed_date", ""),
+                "diagnosis": parsed.get("diagnosis", ""),
+                "notes": parsed.get("notes", ""),
+                "file_path": str(stored_path),
+            },
+            medications=parsed["medications"],
+        )
+        return {"parsed": parsed, "saved": True, "prescription": saved}
+
+    return {"parsed": parsed, "saved": False, "file_path": str(stored_path)}
+
+
+@router.post("/prescriptions/parse-text")
+async def parse_text_prescription(payload: PrescriptionTextParseRequest) -> dict:
+    if not payload.text.strip():
+        raise HTTPException(status_code=400, detail="Prescription text cannot be empty.")
+    provider = get_active_provider(db)
+    parsed = await parse_prescription_text(provider, payload.text)
+    if payload.save and parsed.get("medications"):
+        saved = db.create_prescription_with_meds(
+            prescription={
+                "doctor_name": parsed.get("doctor_name", ""),
+                "clinic_name": parsed.get("clinic_name", ""),
+                "prescribed_date": parsed.get("prescribed_date", ""),
+                "diagnosis": parsed.get("diagnosis", ""),
+                "notes": parsed.get("notes", ""),
+                "raw_text": payload.text.strip(),
+            },
+            medications=parsed["medications"],
+        )
+        return {"parsed": parsed, "saved": True, "prescription": saved}
+    return {"parsed": parsed, "saved": False}
+
+
+@router.patch("/prescriptions/{prescription_id}/active")
+def set_prescription_active(prescription_id: int, is_active: bool = Query(...)) -> dict:
+    updated = db.toggle_prescription_active(prescription_id, is_active)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Prescription not found.")
+    return {"ok": True, "id": prescription_id, "is_active": is_active}
+
+
+@router.delete("/prescriptions/{prescription_id}")
+def delete_prescription(prescription_id: int) -> dict:
+    deleted = db.delete_prescription(prescription_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Prescription not found.")
+    return {"ok": True}
+
+
+@router.patch("/medications/{medication_id}/active")
+def set_medication_active(medication_id: int, is_active: bool = Query(...)) -> dict:
+    updated = db.toggle_medication_active(medication_id, is_active)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Medication not found.")
+    return {"ok": True, "id": medication_id, "is_active": is_active}
+
+
+@router.get("/schedule")
+def get_schedule(target_date: str | None = Query(default=None)) -> dict:
+    try:
+        return build_schedule_for_date(target_date_str=target_date, database=db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
+
+
+@router.post("/schedule/dose")
+def log_medication_dose(payload: DoseLogRequest) -> dict:
+    log = db.log_dose(
+        medication_id=payload.medication_id,
+        scheduled_date=payload.scheduled_date,
+        scheduled_time=payload.scheduled_time,
+        status=payload.status,
+        note=payload.note,
+    )
+    return {"log": log}
+
+
+@router.get("/schedule/export.ics")
+def export_schedule_ics() -> Response:
+    ics_content = generate_ics_calendar(database=db)
+    return Response(
+        content=ics_content,
+        media_type="text/calendar",
+        headers={"Content-Disposition": 'attachment; filename="medguide-schedule.ics"'},
+    )
