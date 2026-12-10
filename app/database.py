@@ -29,11 +29,16 @@ class Database:
 
     def __init__(self, db_path: Path | str | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else DB_PATH
+        self._initialized_paths: set[str] = set()
+        self._initializing = False
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        resolved_key = str(self.db_path)
+        if resolved_key not in self._initialized_paths and not self._initializing:
+            self.init_db()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        conn = sqlite3.connect(resolved_key, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         try:
@@ -46,10 +51,21 @@ class Database:
             conn.close()
 
     def init_db(self) -> None:
-        ensure_directories()
-        with self.connect() as conn:
-            conn.executescript(
-                """
+        resolved_key = str(self.db_path)
+        if self._initializing:
+            return
+        self._initializing = True
+        try:
+            ensure_directories()
+            with self.connect() as conn:
+                self._create_schema_and_defaults(conn)
+            self._initialized_paths.add(resolved_key)
+        finally:
+            self._initializing = False
+
+    def _create_schema_and_defaults(self, conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
                 CREATE TABLE IF NOT EXISTS app_settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL,
@@ -142,34 +158,34 @@ class Database:
                     metadata_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
                 );
-                """
-            )
+            """
+        )
 
-            now = _now_iso()
-            defaults = {
-                "ai_provider": DEFAULT_AI_PROVIDER if DEFAULT_AI_PROVIDER in ("gemini", "openai") else "gemini",
-                "gemini_api_key": ENV_GEMINI_API_KEY,
-                "gemini_model": DEFAULT_GEMINI_MODEL,
-                "openai_api_key": ENV_OPENAI_API_KEY,
-                "openai_model": DEFAULT_OPENAI_MODEL,
-                "preferred_language": "auto",
-            }
-            for key, val in defaults.items():
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO app_settings (key, value, updated_at)
-                    VALUES (?, ?, ?)
-                    """,
-                    (key, val, now),
-                )
-
+        now = _now_iso()
+        defaults = {
+            "ai_provider": DEFAULT_AI_PROVIDER if DEFAULT_AI_PROVIDER in ("gemini", "openai") else "gemini",
+            "gemini_api_key": ENV_GEMINI_API_KEY,
+            "gemini_model": DEFAULT_GEMINI_MODEL,
+            "openai_api_key": ENV_OPENAI_API_KEY,
+            "openai_model": DEFAULT_OPENAI_MODEL,
+            "preferred_language": "auto",
+        }
+        for key, val in defaults.items():
             conn.execute(
                 """
-                INSERT OR IGNORE INTO patient_profile (id, updated_at)
-                VALUES (1, ?)
+                INSERT OR IGNORE INTO app_settings (key, value, updated_at)
+                VALUES (?, ?, ?)
                 """,
-                (now,),
+                (key, val, now),
             )
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO patient_profile (id, updated_at)
+            VALUES (1, ?)
+            """,
+            (now,),
+        )
 
     # ---- Settings ----
     def get_settings(self) -> dict[str, str]:

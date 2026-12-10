@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.config import IS_VERCEL
 from app.database import db
 from app.providers.base import ProviderError
 from app.routers import chat, places, prescriptions, records, settings
@@ -41,6 +42,7 @@ def health_check() -> dict:
     return {
         "status": "ok",
         "active_provider": current_settings.get("ai_provider", "gemini"),
+        "ephemeral_storage": IS_VERCEL,
     }
 
 

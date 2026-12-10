@@ -9,7 +9,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-DATA_DIR = Path(os.getenv("MEDAGENT_DATA_DIR", BASE_DIR / "data"))
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+_DEFAULT_DATA_DIR = Path("/tmp/medagent_data") if IS_VERCEL else (BASE_DIR / "data")
+
+DATA_DIR = Path(os.getenv("MEDAGENT_DATA_DIR", _DEFAULT_DATA_DIR))
 UPLOADS_DIR = Path(os.getenv("MEDAGENT_UPLOADS_DIR", DATA_DIR / "uploads"))
 DB_PATH = Path(os.getenv("MEDAGENT_DB_PATH", DATA_DIR / "medagent.db"))
 
