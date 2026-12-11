@@ -1,43 +1,52 @@
 # MedGuide AI
 
-A local-first multilingual voice medical schedule, symptom & medical-records advisor, and nearby care finder powered by **FastAPI + SQLite**, **Google Gemini** (active default, swappable anytime to **OpenAI / ChatGPT**), and **OpenStreetMap**.
+MedGuide AI is a web app that helps people keep track of prescriptions and health information. It can turn a prescription into a medicine schedule, organize health records, offer AI-assisted information about symptoms, and find nearby clinics, hospitals, or pharmacies.
 
-## Features
+The app runs locally and saves its records in a SQLite database on your computer. It uses FastAPI for the server and a simple browser interface. AI guidance is available through Google Gemini or an OpenAI-compatible provider, which you can configure in the app's Settings.
 
-- **Prescription Scanner & Medication Schedule**:
-  - Upload a photo (`PNG`/`JPG`/`WEBP`) or `PDF` of a doctor's prescription, paste/dictate prescription notes, or enter medicines manually.
-  - Extracts medicine names, dosages, 24-hour times, meal timing (`before_food`, `after_food`, `bedtime`, etc.), and duration.
-  - Daily chronological schedule with **Taken / Skip** tracking, browser reminder notifications + chime alerts, and `.ics` calendar export.
-- **Symptom Recommendations Linked to Previous Medical Records**:
-  - Stores your patient profile (allergies, chronic conditions, blood group), previous medical records, and symptom logs in local SQLite (`data/medagent.db`).
-  - Evaluates new symptoms against your allergies, active prescribed medicines, and past medical history, highlighting red flags and cautions.
-- **Multilingual Voice Input & Spoken Replies**:
-  - Record voice directly in the browser in **any language** (Hindi, English, Tamil, Bengali, Spanish, Arabic, French, mixed languages, etc.) — audio is transcribed/understood natively by Gemini (or Whisper when switched to OpenAI) and spoken back using browser TTS.
-- **Nearby Clinics, Hospitals & Medicine Stores**:
-  - Uses browser GPS or city/area search via **OpenStreetMap Nominatim + Overpass API** and displays an interactive **Leaflet** map with distances and turn-by-turn direction links (no extra API keys needed).
-- **Swappable AI Provider (Gemini Default)**:
-  - Starts configured on **Google Gemini** (`gemini-2.5-flash`).
-  - Switch between Gemini and OpenAI/ChatGPT or update API keys anytime in the **Settings** modal.
+## What it can do
 
-## Setup & Run
+- Read a prescription image or PDF, or let you enter medicine details yourself.
+- Create a daily medicine schedule and track doses as taken or skipped.
+- Save a patient profile, medical records, and symptom notes.
+- Use your health information to provide AI-assisted symptom guidance and highlight possible concerns.
+- Accept voice input and read responses aloud in the browser.
+- Find nearby clinics, hospitals, and pharmacies using a map.
 
-1. Activate the virtual environment and install dependencies (already set up if created during setup):
+## Run it locally
+
+You need Python 3.10 or later.
+
+1. Create and activate a virtual environment:
+
    ```powershell
+   python -m venv .venv
    .\.venv\Scripts\Activate.ps1
+   ```
+
+2. Install the dependencies:
+
+   ```powershell
    pip install -r requirements.txt
    ```
-2. Optional: copy `.env.example` to `.env` and add `GEMINI_API_KEY` (or enter it directly in the **Settings** modal in the web UI):
+
+3. Start the app:
+
    ```powershell
-   copy .env.example .env
+   python run.py
    ```
-3. Start the server:
-   ```powershell
-   .\.venv\Scripts\python.exe run.py
-   ```
+
 4. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
-## Run Tests
+To use AI features, open **Settings** in the app and choose a provider and add its API key. You can also configure keys in a local `.env` file using `.env.example` as a guide.
+
+## Run the tests
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -v
+python -m pip install -r requirements-dev.txt
+python -m pytest -v
 ```
+
+## Note
+
+MedGuide AI provides general information for education. It does not diagnose conditions or replace a doctor or emergency services. Contact a qualified healthcare professional for medical advice.
