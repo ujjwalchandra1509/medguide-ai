@@ -16,12 +16,15 @@ DATA_DIR = Path(os.getenv("MEDAGENT_DATA_DIR", _DEFAULT_DATA_DIR))
 UPLOADS_DIR = Path(os.getenv("MEDAGENT_UPLOADS_DIR", DATA_DIR / "uploads"))
 DB_PATH = Path(os.getenv("MEDAGENT_DB_PATH", DATA_DIR / "medagent.db"))
 
-DEFAULT_AI_PROVIDER = os.getenv("AI_PROVIDER", "gemini").strip().lower() or "gemini"
-DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+DEFAULT_AI_PROVIDER = os.getenv("AI_PROVIDER", "openai").strip().lower() or "openai"
+DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite"
+DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "openrouter/free").strip() or "openrouter/free"
 
 ENV_GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-ENV_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+ENV_OPENAI_API_KEY = os.getenv(
+    "OPENAI_API_KEY",
+    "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",
+).strip()
 
 
 def ensure_directories() -> None:

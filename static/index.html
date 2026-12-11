@@ -3,43 +3,47 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MedGuide AI — Prescription, Symptom &amp; Nearby Care Assistant</title>
+  <title>MedGuide AI — Prescription, Disease &amp; Care Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
 </head>
 <body>
+  <!-- Ambient Health Animated Video Background -->
+  <div class="bg-video-wrap" aria-hidden="true">
+    <video class="bg-video" autoplay muted loop playsinline>
+      <source src="https://cdn.pixabay.com/video/2020/07/30/45961-447087782_large.mp4" type="video/mp4" />
+    </video>
+    <div class="bg-video-overlay"></div>
+  </div>
+
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">+</div>
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="40" height="40" rx="12" fill="url(#mg-grad)" />
+            <path d="M20 10V30M10 20H30" stroke="white" stroke-width="3.2" stroke-linecap="round" />
+            <circle cx="20" cy="20" r="14" stroke="white" stroke-opacity="0.22" stroke-width="1.5" />
+            <defs>
+              <linearGradient id="mg-grad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#0d9488" />
+                <stop offset="1" stop-color="#0284c7" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
         <div>
-          <h1>MedGuide AI</h1>
-          <p class="brand-subtitle">Multilingual Voice Medicine &amp; Care Assistant</p>
+          <h1 class="brand-title">MedGuide AI</h1>
+          <p class="brand-subtitle">Prescription, Disease &amp; Care Assistant</p>
         </div>
       </div>
 
-      <div class="topbar-actions">
-        <button id="btn-enable-alerts" class="btn btn-ghost btn-sm" type="button" title="Enable browser reminders">
-          🔔 <span id="alert-status-label">Enable Reminders</span>
-        </button>
-        <label class="toggle-pill" title="Speak assistant replies aloud">
-          <input type="checkbox" id="toggle-auto-speak" checked />
-          <span>🔊 Auto-Speak</span>
-        </label>
-        <button id="btn-open-settings" class="btn btn-outline btn-sm" type="button">
-          ⚙️ Provider: <strong id="header-provider-badge">Gemini</strong>
-        </button>
-      </div>
+      <div class="topbar-actions"></div>
     </header>
-
-    <!-- API Key Setup Banner (shown when active key is missing) -->
-    <div id="api-key-banner" class="banner banner-warn hidden">
-      <div>
-        <strong>API Key Needed:</strong> Add your <span id="banner-provider-name">Gemini</span> API key in Settings to enable voice understanding, prescription OCR, and symptom recommendations.
-      </div>
-      <button id="btn-banner-settings" class="btn btn-primary btn-sm" type="button">Configure API Key</button>
-    </div>
 
     <!-- In-app Dose Due Reminder Banner -->
     <div id="dose-alert-banner" class="banner banner-alert hidden">
@@ -52,42 +56,42 @@
     <!-- Main Navigation Tabs -->
     <nav class="main-nav" role="tablist" aria-label="Primary sections">
       <button class="nav-tab active" data-tab="assistant" role="tab" aria-selected="true">
-        🎙️ Voice &amp; AI Assistant
+        <span class="tab-icon">🎙️</span> AI Assistant
       </button>
       <button class="nav-tab" data-tab="schedule" role="tab" aria-selected="false">
-        💊 Prescriptions &amp; Schedule
+        <span class="tab-icon">💊</span> Prescriptions
       </button>
       <button class="nav-tab" data-tab="records" role="tab" aria-selected="false">
-        🩺 Symptoms &amp; Medical Records
+        <span class="tab-icon">🩺</span> Disease &amp; Symptoms
       </button>
       <button class="nav-tab" data-tab="nearby" role="tab" aria-selected="false">
-        📍 Nearby Clinics &amp; Pharmacies
+        <span class="tab-icon">📍</span> Nearby Care (GPS)
       </button>
     </nav>
 
-    <!-- TAB 1: VOICE & AI ASSISTANT -->
     <main class="content-area">
+      <!-- TAB 1: AI ASSISTANT -->
       <section id="tab-assistant" class="tab-panel active">
         <div class="assistant-grid">
           <div class="card chat-card">
             <div class="card-header">
               <div>
-                <h2>Speak or Ask in Any Language</h2>
-                <p class="muted">Ask about your medicine schedule, describe symptoms against your records, or find nearby clinics &amp; medical stores.</p>
+                <h2>Ask About Your Prescription, Medicine or Disease</h2>
+                <p class="muted">Never forget what the doctor told you — ask in any language by voice or text.</p>
               </div>
               <div class="header-controls">
                 <select id="voice-lang-select" class="input-sm" aria-label="Preferred language">
-                  <option value="auto">🌐 Auto-detect (Any Language)</option>
+                  <option value="auto">🌐 Auto-detect</option>
                   <option value="en-US">English</option>
                   <option value="hi-IN">हिन्दी (Hindi)</option>
                   <option value="bn-IN">বাংলা (Bengali)</option>
                   <option value="ta-IN">தமிழ் (Tamil)</option>
                   <option value="te-IN">తెలుగు (Telugu)</option>
                   <option value="mr-IN">मराठी (Marathi)</option>
-                  <option value="es-ES">Español (Spanish)</option>
-                  <option value="fr-FR">Français (French)</option>
-                  <option value="ar-SA">العربية (Arabic)</option>
-                  <option value="zh-CN">中文 (Chinese)</option>
+                  <option value="es-ES">Español</option>
+                  <option value="fr-FR">Français</option>
+                  <option value="ar-SA">العربية</option>
+                  <option value="zh-CN">中文</option>
                 </select>
                 <button id="btn-clear-chat" class="btn btn-ghost btn-sm" type="button">Clear</button>
               </div>
@@ -95,10 +99,16 @@
 
             <div id="chat-messages" class="chat-messages" aria-live="polite">
               <div class="chat-empty">
-                <p>Tap the microphone and speak in <strong>any language</strong>, or type below.</p>
+                <div class="empty-illustration" aria-hidden="true">
+                  <svg width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="28" cy="28" r="26" fill="#e6f6f4" />
+                    <path d="M28 16V40M16 28H40" stroke="#0d9488" stroke-width="3.5" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <p>Tap <strong>Speak</strong> or type below in <strong>any language</strong>.</p>
                 <div class="quick-chips">
                   <button class="chip" data-prompt="Which medicine should I take right now and should it be before or after food?">💊 What medicine do I take now?</button>
-                  <button class="chip" data-prompt="I have a mild fever and headache since last night. What should I consider based on my medical history?">🤒 Check my symptoms</button>
+                  <button class="chip" data-prompt="Can you explain my diagnosis and what precautions I should take?">🩺 Explain my disease &amp; precautions</button>
                   <button class="chip" data-prompt="Find the nearest clinics, hospitals, and medicine stores near me.">📍 Nearest clinics &amp; pharmacies</button>
                 </div>
               </div>
@@ -109,7 +119,7 @@
                 <span class="mic-icon">🎙️</span>
                 <span id="mic-label">Speak</span>
               </button>
-              <input id="chat-input" type="text" placeholder="Type in any language or tap Speak..." autocomplete="off" />
+              <input id="chat-input" type="text" placeholder="Ask about your prescription, disease, or symptoms..." autocomplete="off" />
               <button id="btn-send-chat" class="btn btn-primary" type="button">Send</button>
             </div>
             <div id="voice-status-bar" class="voice-status hidden">
@@ -120,65 +130,41 @@
 
           <!-- Side Context Card -->
           <aside class="card side-summary-card">
-            <div class="card-header">
-              <h3>Today's Quick Schedule</h3>
-              <button id="btn-refresh-quick-sched" class="btn btn-ghost btn-sm" type="button">↻</button>
-            </div>
-            <div id="quick-schedule-list" class="quick-list">
-              <p class="muted">No medicines scheduled yet.</p>
-            </div>
-            <div class="divider"></div>
             <div class="gps-box">
               <div class="gps-row">
-                <strong>Location for Care Finder</strong>
+                <strong>Location (GPS)</strong>
                 <span id="gps-badge" class="badge badge-muted">Not set</span>
               </div>
-              <p id="gps-coords-text" class="muted small">Enable GPS so voice queries like "nearest pharmacy" work automatically.</p>
+              <p id="gps-coords-text" class="muted small">Enable GPS so queries like "nearest pharmacy" work automatically.</p>
               <button id="btn-detect-gps-quick" class="btn btn-outline btn-sm full-width" type="button">📍 Detect My Location</button>
             </div>
           </aside>
         </div>
       </section>
 
-      <!-- TAB 2: PRESCRIPTIONS & SCHEDULE -->
+      <!-- TAB 2: PRESCRIPTIONS -->
       <section id="tab-schedule" class="tab-panel">
         <div class="two-col-grid">
-          <!-- Left: Daily Schedule -->
-          <div class="card">
-            <div class="card-header wrap">
-              <div>
-                <h2>Daily Medication Schedule</h2>
-                <p class="muted">Exact times and food instructions from your doctor's prescriptions.</p>
-              </div>
-              <div class="header-controls">
-                <input type="date" id="schedule-date-picker" class="input-sm" />
-                <button id="btn-test-chime" class="btn btn-ghost btn-sm" type="button">🔔 Test Sound</button>
-                <a href="/api/schedule/export.ics" class="btn btn-outline btn-sm" download>📅 Export .ics</a>
-              </div>
-            </div>
-
-            <div id="schedule-stats" class="stats-row"></div>
-            <div id="daily-schedule-list" class="schedule-list"></div>
-          </div>
-
-          <!-- Right: Add Prescription -->
+          <!-- Left: Add Prescription -->
           <div class="card">
             <div class="card-header">
-              <h2>Add Doctor's Prescription</h2>
+              <div>
+                <h2>Add Doctor's Prescription</h2>
+                <p class="muted">Upload a photo/PDF, paste text, or enter medicines manually.</p>
+              </div>
             </div>
 
             <div class="subtabs">
-              <button class="subtab active" data-subtab="upload">📷 Photo / PDF</button>
-              <button class="subtab" data-subtab="text">📝 Paste Text</button>
-              <button class="subtab" data-subtab="manual">✍️ Manual Entry</button>
+              <button class="subtab active" data-subtab="upload">📷 Prescription Photo</button>
+              <button class="subtab" data-subtab="text">💊 Medicine Photo / Name</button>
             </div>
 
-            <!-- Upload Photo/PDF -->
+            <!-- Option 1: Prescription Photo (Live Camera or Gallery) -->
             <div id="subtab-upload" class="subtab-panel active">
               <form id="form-upload-rx" class="stack">
                 <label class="file-dropzone" for="rx-file-input">
-                  <input type="file" id="rx-file-input" accept="image/*,.pdf" required />
-                  <span id="rx-file-label">Click to select a prescription photo (PNG/JPG/WEBP) or PDF</span>
+                  <input type="file" id="rx-file-input" accept="image/*,.pdf" capture="environment" required />
+                  <span id="rx-file-label">📷 Click to take a live photo of prescription or choose from gallery</span>
                 </label>
                 <div class="row-between">
                   <label class="checkbox-inline">
@@ -190,35 +176,16 @@
               </form>
             </div>
 
-            <!-- Paste Text -->
+            <!-- Option 2: Medicine Photo or Name -->
             <div id="subtab-text" class="subtab-panel">
               <form id="form-text-rx" class="stack">
-                <textarea id="rx-raw-text" rows="5" placeholder="Example: Dr. Sharma - Tab Amoxicillin 500mg 1-0-1 after food for 5 days, Tab Paracetamol 650mg SOS for fever, Cap Omeprazole 20mg 1-0-0 before breakfast for 7 days."></textarea>
+                <textarea id="rx-raw-text" rows="4" placeholder="Enter medicine name &amp; dose (e.g., Amoxicillin 500mg 1-0-1 after food for 5 days)..." required></textarea>
                 <div class="row-between">
                   <label class="checkbox-inline">
                     <input type="checkbox" id="rx-text-preview-first" checked />
                     <span>Preview &amp; edit before saving</span>
                   </label>
-                  <button type="submit" class="btn btn-primary" id="btn-parse-rx-text">Parse Text</button>
-                </div>
-              </form>
-            </div>
-
-            <!-- Manual Entry -->
-            <div id="subtab-manual" class="subtab-panel">
-              <form id="form-manual-rx" class="stack">
-                <div class="grid-2">
-                  <input type="text" id="manual-doctor" placeholder="Doctor Name" />
-                  <input type="text" id="manual-clinic" placeholder="Clinic / Hospital" />
-                </div>
-                <div class="grid-2">
-                  <input type="date" id="manual-date" />
-                  <input type="text" id="manual-diagnosis" placeholder="Diagnosis / Reason" />
-                </div>
-                <div id="manual-meds-container" class="stack"></div>
-                <div class="row-between">
-                  <button type="button" id="btn-add-med-row" class="btn btn-outline btn-sm">+ Add Medicine</button>
-                  <button type="submit" class="btn btn-primary">Save Prescription</button>
+                  <button type="submit" class="btn btn-primary" id="btn-parse-rx-text">Analyze Medicine</button>
                 </div>
               </form>
             </div>
@@ -226,7 +193,7 @@
             <!-- AI Parsed Preview Box -->
             <div id="rx-preview-box" class="preview-box hidden">
               <div class="row-between">
-                <h3>Review Extracted Schedule</h3>
+                <h3>Review Extracted Medicines</h3>
                 <button type="button" id="btn-cancel-preview" class="btn btn-ghost btn-sm">Cancel</button>
               </div>
               <div class="grid-2">
@@ -234,33 +201,35 @@
                 <input type="text" id="preview-diagnosis" placeholder="Diagnosis" />
               </div>
               <div id="preview-meds-list" class="stack"></div>
-              <button type="button" id="btn-save-preview" class="btn btn-primary full-width">Confirm &amp; Save Schedule</button>
+              <button type="button" id="btn-save-preview" class="btn btn-primary full-width">Confirm &amp; Save Prescription</button>
             </div>
           </div>
-        </div>
 
-        <!-- Saved Prescriptions -->
-        <div class="card mt-1">
-          <div class="card-header">
-            <h3>Saved Prescriptions</h3>
-          </div>
-          <div id="prescriptions-list" class="stack"></div>
-        </div>
-      </section>
-
-      <!-- TAB 3: SYMPTOMS & MEDICAL RECORDS -->
-      <section id="tab-records" class="tab-panel">
-        <div class="two-col-grid">
-          <!-- Left: Symptom Checker -->
+          <!-- Right: Saved Prescriptions -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>Symptom Assessment (History-Aware)</h2>
-                <p class="muted">Evaluates your symptoms alongside your allergies, active medicines, and past records.</p>
+                <h2>Saved Prescriptions</h2>
+                <p class="muted">All your doctor prescriptions and medicine instructions in one place.</p>
+              </div>
+            </div>
+            <div id="prescriptions-list" class="stack"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DISEASE & SYMPTOMS -->
+      <section id="tab-records" class="tab-panel">
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Disease &amp; Symptom Assessment</h2>
+                <p class="muted">Describe your symptoms or ask about a disease to get clear, structured guidance.</p>
               </div>
             </div>
             <form id="form-symptom-check" class="stack">
-              <textarea id="symptom-input" rows="4" placeholder="Describe your symptoms in any language (e.g., dry cough and chest tightness since yesterday evening)..." required></textarea>
+              <textarea id="symptom-input" rows="4" placeholder="Describe your symptoms or disease in any language (e.g., dry cough and chest tightness since yesterday evening)..." required></textarea>
               <div class="grid-2">
                 <select id="symptom-severity">
                   <option value="mild">Severity: Mild</option>
@@ -269,77 +238,31 @@
                 </select>
                 <input type="text" id="symptom-duration" placeholder="Duration (e.g., 2 days)" />
               </div>
-              <button type="submit" class="btn btn-primary" id="btn-check-symptoms">Analyze Symptoms &amp; Records</button>
+              <button type="submit" class="btn btn-primary" id="btn-check-symptoms">Analyze Symptoms &amp; Disease</button>
             </form>
 
             <div id="symptom-result-box" class="result-box hidden"></div>
-
-            <div class="divider"></div>
-            <h3>Recent Symptom Checks</h3>
-            <div id="symptom-history-list" class="stack"></div>
           </div>
 
-          <!-- Right: Patient Profile & Medical Records -->
-          <div class="stack">
-            <div class="card">
-              <div class="card-header">
-                <h3>Patient Profile &amp; Allergies</h3>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Recent Symptom Checks</h2>
+                <p class="muted">Your previous symptom assessments for quick reference.</p>
               </div>
-              <form id="form-profile" class="stack">
-                <div class="grid-2">
-                  <input type="text" id="prof-name" placeholder="Full Name" />
-                  <input type="number" id="prof-age" placeholder="Age" min="0" max="130" />
-                </div>
-                <div class="grid-2">
-                  <input type="text" id="prof-sex" placeholder="Sex / Gender" />
-                  <input type="text" id="prof-blood" placeholder="Blood Group (e.g., O+)" />
-                </div>
-                <input type="text" id="prof-allergies" placeholder="Known Allergies (e.g., Penicillin, Sulfa, Peanuts)" />
-                <input type="text" id="prof-conditions" placeholder="Chronic Conditions (e.g., Asthma, Type 2 Diabetes)" />
-                <input type="text" id="prof-emergency" placeholder="Emergency Contact" />
-                <button type="submit" class="btn btn-outline">Save Patient Profile</button>
-              </form>
             </div>
-
-            <div class="card">
-              <div class="card-header wrap">
-                <h3>Previous Medical Records</h3>
-                <input type="search" id="records-search" class="input-sm" placeholder="Search records..." />
-              </div>
-              <form id="form-add-record" class="stack">
-                <div class="grid-2">
-                  <input type="date" id="rec-date" />
-                  <select id="rec-type">
-                    <option value="visit">Doctor Visit</option>
-                    <option value="diagnosis">Diagnosis</option>
-                    <option value="lab">Lab Report</option>
-                    <option value="allergy">Allergy / Reaction</option>
-                    <option value="surgery">Procedure / Surgery</option>
-                    <option value="symptom_note">Past Symptom Note</option>
-                  </select>
-                </div>
-                <input type="text" id="rec-title" placeholder="Title (e.g., Childhood Asthma / CBC Blood Test)" required />
-                <textarea id="rec-summary" rows="3" placeholder="Summary, findings, or doctor notes..." required></textarea>
-                <div class="grid-2">
-                  <input type="text" id="rec-meds" placeholder="Medicines used/prescribed" />
-                  <input type="text" id="rec-tags" placeholder="Tags (e.g., fever, respiratory)" />
-                </div>
-                <button type="submit" class="btn btn-primary btn-sm">+ Add Medical Record</button>
-              </form>
-              <div class="divider"></div>
-              <div id="records-list" class="stack"></div>
-            </div>
+            <div id="symptom-history-list" class="stack"></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 4: NEARBY CLINICS, HOSPITALS & MEDICINE STORES -->
+      <!-- TAB 4: NEARBY CLINICS, HOSPITALS & MEDICINE STORES (GPS) -->
       <section id="tab-nearby" class="tab-panel">
         <div class="card">
           <div class="card-header wrap">
             <div>
-              <h2>Nearby Clinics, Hospitals &amp; Medicine Stores</h2>
-              <p class="muted">Powered by OpenStreetMap &amp; browser GPS — no extra API keys required.</p>
+              <h2>Nearby Clinics, Hospitals &amp; Pharmacies</h2>
+              <p class="muted">Powered by OpenStreetMap &amp; browser GPS.</p>
             </div>
             <div class="header-controls">
               <button id="btn-find-gps" class="btn btn-primary" type="button">📍 Use My GPS</button>
@@ -348,21 +271,9 @@
 
           <div class="nearby-toolbar">
             <form id="form-geocode" class="search-inline">
-              <input type="text" id="geocode-input" placeholder="Or enter city, area, or postcode..." />
-              <button type="submit" class="btn btn-outline">Search Area</button>
+              <input type="text" id="geocode-input" placeholder="Enter pincode or address..." required />
+              <button type="submit" class="btn btn-outline">Find Top 5 Closest</button>
             </form>
-            <select id="nearby-radius" class="input-sm" aria-label="Search radius">
-              <option value="2000">Within 2 km</option>
-              <option value="4000" selected>Within 4 km</option>
-              <option value="8000">Within 8 km</option>
-              <option value="15000">Within 15 km</option>
-            </select>
-            <div class="filter-pills">
-              <button class="filter-pill active" data-cat="all" type="button">All</button>
-              <button class="filter-pill" data-cat="clinic" type="button">🩺 Clinics</button>
-              <button class="filter-pill" data-cat="hospital" type="button">🏥 Hospitals</button>
-              <button class="filter-pill" data-cat="pharmacy" type="button">💊 Medicine Stores</button>
-            </div>
           </div>
 
           <div id="geocode-candidates" class="geocode-results hidden"></div>
@@ -378,82 +289,11 @@
     </main>
 
     <footer class="footer">
-      <span>MedGuide AI provides informational medication scheduling and health guidance based on your inputs and records. Always consult a qualified physician or emergency services in urgent situations.</span>
+      <span>MedGuide AI provides informational medication and health guidance. Always consult a qualified physician in urgent situations.</span>
     </footer>
   </div>
 
-  <!-- Settings Modal -->
-  <dialog id="settings-modal" class="modal">
-    <form id="form-settings" class="modal-card stack" method="dialog">
-      <div class="row-between">
-        <h2>AI Provider &amp; API Key Settings</h2>
-        <button type="button" id="btn-close-settings" class="btn btn-ghost btn-sm">✕</button>
-      </div>
-      <p class="muted small">Enter your own API key to use <strong>Gemini</strong> (default) or switch to <strong>OpenAI (ChatGPT)</strong> anytime. Keys stay private in your browser and are never shared with other users.</p>
-
-      <label class="field">
-        <span>Active AI Provider</span>
-        <select id="set-provider">
-          <option value="gemini">Google Gemini (Active Default)</option>
-          <option value="openai">OpenAI / ChatGPT</option>
-        </select>
-      </label>
-
-      <div class="provider-box">
-        <div class="row-between">
-          <strong>Google Gemini</strong>
-          <span id="gemini-key-status" class="badge badge-muted">Not set</span>
-        </div>
-        <label class="field">
-          <span>Gemini API Key <small class="muted">(leave blank to keep existing)</small></span>
-          <input type="password" id="set-gemini-key" placeholder="AIza..." autocomplete="off" />
-        </label>
-        <label class="field">
-          <span>Gemini Model</span>
-          <input type="text" id="set-gemini-model" list="gemini-models-list" value="gemini-2.5-flash" />
-          <datalist id="gemini-models-list">
-            <option value="gemini-2.5-flash"></option>
-            <option value="gemini-2.5-pro"></option>
-            <option value="gemini-2.0-flash"></option>
-          </datalist>
-        </label>
-        <button type="button" id="btn-test-gemini" class="btn btn-outline btn-sm">Test Gemini Key</button>
-      </div>
-
-      <div class="provider-box">
-        <div class="row-between">
-          <strong>OpenAI (ChatGPT) — Optional Switch</strong>
-          <span id="openai-key-status" class="badge badge-muted">Not set</span>
-        </div>
-        <label class="field">
-          <span>OpenAI API Key <small class="muted">(leave blank to keep existing)</small></span>
-          <input type="password" id="set-openai-key" placeholder="sk-..." autocomplete="off" />
-        </label>
-        <label class="field">
-          <span>OpenAI Model</span>
-          <input type="text" id="set-openai-model" list="openai-models-list" value="gpt-4o-mini" />
-          <datalist id="openai-models-list">
-            <option value="gpt-4o-mini"></option>
-            <option value="gpt-4o"></option>
-            <option value="gpt-4.1-mini"></option>
-          </datalist>
-        </label>
-        <button type="button" id="btn-test-openai" class="btn btn-outline btn-sm">Test OpenAI Key</button>
-      </div>
-
-      <div id="settings-feedback" class="feedback hidden"></div>
-
-      <div class="row-between">
-        <button type="button" id="btn-clear-keys" class="btn btn-danger btn-sm">Clear Keys</button>
-        <div class="header-controls">
-          <button type="button" id="btn-cancel-settings" class="btn btn-ghost">Close</button>
-          <button type="submit" id="btn-save-settings" class="btn btn-primary">Save Settings</button>
-        </div>
-      </div>
-    </form>
-  </dialog>
-
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

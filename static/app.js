@@ -55,15 +55,7 @@ function maskKeyLocal(key) {
 }
 
 async function apiFetch(url, options = {}) {
-  const userCfg = getUserAiConfig();
   const headers = new Headers(options.headers || {});
-  const activeProv = userCfg.ai_provider || state.settings?.ai_provider || "gemini";
-  const activeKey = activeProv === "openai" ? userCfg.openai_api_key : userCfg.gemini_api_key;
-  const activeModel = activeProv === "openai" ? userCfg.openai_model : userCfg.gemini_model;
-  if (activeProv) headers.set("X-AI-Provider", activeProv);
-  if (activeKey) headers.set("X-AI-API-Key", activeKey);
-  if (activeModel) headers.set("X-AI-Model", activeModel);
-
   const resp = await fetch(url, { ...options, headers });
   const contentType = resp.headers.get("content-type") || "";
   const data = contentType.includes("application/json") ? await resp.json() : await resp.text();
@@ -141,6 +133,7 @@ function speakText(text, langCode = "en-US") {
 
 // ---- Navigation ----
 function switchTab(tabName) {
+  sessionStorage.setItem("medguide_active_tab", tabName);
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     const active = btn.dataset.tab === tabName;
     btn.classList.toggle("active", active);
@@ -155,6 +148,10 @@ function switchTab(tabName) {
 }
 
 function initTabs() {
+  const savedTab = sessionStorage.getItem("medguide_active_tab");
+  if (savedTab && document.querySelector(`.nav-tab[data-tab="${savedTab}"]`)) {
+    switchTab(savedTab);
+  }
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -173,38 +170,7 @@ async function loadSettings() {
   const s = await apiFetch("/api/settings");
   const localCfg = getUserAiConfig();
 
-  const activeProvider = localCfg.ai_provider || s.ai_provider || "gemini";
-  const geminiModel = localCfg.gemini_model || s.gemini_model || "gemini-2.5-flash";
-  const openaiModel = localCfg.openai_model || s.openai_model || "gpt-4o-mini";
-  const geminiConfigured = Boolean(localCfg.gemini_api_key) || s.gemini_configured;
-  const openaiConfigured = Boolean(localCfg.openai_api_key) || s.openai_configured;
-  const geminiMasked = localCfg.gemini_api_key ? maskKeyLocal(localCfg.gemini_api_key) : s.gemini_key_masked;
-  const openaiMasked = localCfg.openai_api_key ? maskKeyLocal(localCfg.openai_api_key) : s.openai_key_masked;
-
-  state.settings = {
-    ...s,
-    ai_provider: activeProvider,
-    gemini_model: geminiModel,
-    openai_model: openaiModel,
-    gemini_configured: geminiConfigured,
-    openai_configured: openaiConfigured,
-  };
-
-  const providerLabel = activeProvider === "openai" ? "OpenAI (ChatGPT)" : "Gemini";
-  $("header-provider-badge").textContent = providerLabel;
-  $("set-provider").value = activeProvider;
-  $("set-gemini-model").value = geminiModel;
-  $("set-openai-model").value = openaiModel;
-
-  $("gemini-key-status").textContent = geminiConfigured ? `Saved (${geminiMasked})` : "Not set";
-  $("gemini-key-status").className = `badge ${geminiConfigured ? "badge-success" : "badge-muted"}`;
-
-  $("openai-key-status").textContent = openaiConfigured ? `Saved (${openaiMasked})` : "Not set";
-  $("openai-key-status").className = `badge ${openaiConfigured ? "badge-success" : "badge-muted"}`;
-
-  const activeConfigured = activeProvider === "openai" ? openaiConfigured : geminiConfigured;
-  $("banner-provider-name").textContent = providerLabel;
-  $("api-key-banner").classList.toggle("hidden", activeConfigured);
+  state.settings = { ...s };
 }
 
 function showSettingsFeedback(msg, isOk) {
@@ -215,6 +181,8 @@ function showSettingsFeedback(msg, isOk) {
 }
 
 function initSettingsModal() {
+  // Provider and API key are configured on the backend; no modal needed.
+  return;
   const modal = $("settings-modal");
   const open = () => {
     $("settings-feedback").classList.add("hidden");
@@ -439,7 +407,7 @@ async function sendTextChat(messageText) {
       language_code: res.detected_language,
       nearby_places: res.nearby_places,
     });
-    if ($("toggle-auto-speak").checked) {
+    if ($("toggle-auto-speak")?.checked) {
       speakText(res.reply_text, res.detected_language);
     }
   } catch (err) {
@@ -476,7 +444,7 @@ async function sendVoiceAudio(blob) {
       language_code: res.detected_language,
       nearby_places: res.nearby_places,
     });
-    if ($("toggle-auto-speak").checked) {
+    if ($("toggle-auto-speak")?.checked) {
       speakText(res.reply_text, res.detected_language);
     }
   } catch (err) {
@@ -543,7 +511,7 @@ function initAssistant() {
   });
   $("btn-voice-record").addEventListener("click", toggleVoiceRecording);
   $("btn-detect-gps-quick").addEventListener("click", () => detectGps(false));
-  $("btn-refresh-quick-sched").addEventListener("click", loadSchedule);
+  if ($("btn-refresh-quick-sched")) $("btn-refresh-quick-sched").addEventListener("click", loadSchedule);
   $("btn-clear-chat").addEventListener("click", async () => {
     await apiFetch("/api/chat/history", { method: "DELETE" });
     $("chat-messages").innerHTML = `
@@ -559,19 +527,23 @@ function initAssistant() {
 
 // ---- Prescriptions & Daily Schedule ----
 async function loadSchedule() {
-  const targetDate = $("schedule-date-picker").value || todayIso();
+  const picker = $("schedule-date-picker");
+  const targetDate = (picker && picker.value) || todayIso();
   const data = await apiFetch(`/api/schedule?target_date=${encodeURIComponent(targetDate)}`);
 
   const s = data.summary;
-  $("schedule-stats").innerHTML = `
+  if ($("schedule-stats")) {
+    $("schedule-stats").innerHTML = `
     <span class="stat-pill">Total: <strong>${s.total}</strong></span>
     <span class="stat-pill">Due Now: <strong>${s.due_now}</strong></span>
     <span class="stat-pill">Upcoming: <strong>${s.upcoming}</strong></span>
     <span class="stat-pill">Taken: <strong>${s.taken}</strong></span>
     <span class="stat-pill">Missed: <strong>${s.missed}</strong></span>
   `;
+  }
 
   const list = $("daily-schedule-list");
+  if (!list) return;
   if (!data.slots.length) {
     list.innerHTML = `<p class="muted">No medicines scheduled for ${escapeHtml(data.date)}. Add a doctor's prescription on the right.</p>`;
   } else {
@@ -605,6 +577,7 @@ async function loadSchedule() {
   // Update Quick Schedule sidebar if viewing today
   if (targetDate === todayIso()) {
     const qList = $("quick-schedule-list");
+    if (!qList) return;
     if (!data.slots.length) {
       qList.innerHTML = `<p class="muted small">No medicines scheduled for today yet.</p>`;
     } else {
@@ -752,6 +725,7 @@ function showParsedPreview(parsed) {
 
 function addManualMedRow() {
   const container = $("manual-meds-container");
+  if (!container) return;
   const row = document.createElement("div");
   row.className = "med-row-box stack";
   row.innerHTML = `
@@ -779,10 +753,12 @@ function addManualMedRow() {
 }
 
 function initPrescriptions() {
-  $("schedule-date-picker").value = todayIso();
-  $("manual-date").value = todayIso();
-  $("schedule-date-picker").addEventListener("change", loadSchedule);
-  $("btn-test-chime").addEventListener("click", playChime);
+  if ($("schedule-date-picker")) {
+    $("schedule-date-picker").value = todayIso();
+    $("schedule-date-picker").addEventListener("change", loadSchedule);
+  }
+  if ($("manual-date")) $("manual-date").value = todayIso();
+  if ($("btn-test-chime")) $("btn-test-chime").addEventListener("click", playChime);
   $("btn-dismiss-alert").addEventListener("click", () => $("dose-alert-banner").classList.add("hidden"));
 
   $("rx-file-input").addEventListener("change", (e) => {
@@ -897,8 +873,8 @@ function initPrescriptions() {
   });
 
   addManualMedRow();
-  $("btn-add-med-row").addEventListener("click", addManualMedRow);
-  $("form-manual-rx").addEventListener("submit", async (e) => {
+  $("btn-add-med-row")?.addEventListener("click", addManualMedRow);
+  $("form-manual-rx")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const meds = [];
     $("manual-meds-container").querySelectorAll(".med-row-box").forEach((row) => {
@@ -944,6 +920,7 @@ function initPrescriptions() {
 
 // ---- Symptoms & Medical Records ----
 async function loadProfile() {
+  if (!$("prof-name")) return;
   const data = await apiFetch("/api/profile");
   const p = data.profile || {};
   $("prof-name").value = p.full_name || "";
@@ -956,6 +933,7 @@ async function loadProfile() {
 }
 
 async function loadRecords(query = "") {
+  if (!$("records-list")) return;
   const data = await apiFetch(`/api/records?q=${encodeURIComponent(query)}`);
   const list = $("records-list");
   if (!data.records.length) {
@@ -1051,9 +1029,10 @@ function renderSymptomResult(a) {
 }
 
 function initRecordsAndSymptoms() {
-  $("rec-date").value = todayIso();
+  if ($("rec-date")) $("rec-date").value = todayIso();
 
-  $("form-profile").addEventListener("submit", async (e) => {
+  if ($("form-profile")) {
+    $("form-profile").addEventListener("submit", async (e) => {
     e.preventDefault();
     const ageStr = $("prof-age").value.trim();
     await apiFetch("/api/profile", {
@@ -1070,9 +1049,11 @@ function initRecordsAndSymptoms() {
       }),
     });
     alert("Patient profile saved.");
-  });
+    });
+  }
 
-  $("form-add-record").addEventListener("submit", async (e) => {
+  if ($("form-add-record")) {
+    $("form-add-record").addEventListener("submit", async (e) => {
     e.preventDefault();
     await apiFetch("/api/records", {
       method: "POST",
@@ -1089,9 +1070,12 @@ function initRecordsAndSymptoms() {
     $("form-add-record").reset();
     $("rec-date").value = todayIso();
     await loadRecords();
-  });
+    });
+  }
 
-  $("records-search").addEventListener("input", (e) => loadRecords(e.target.value));
+  if ($("records-search")) {
+    $("records-search").addEventListener("input", (e) => loadRecords(e.target.value));
+  }
 
   $("form-symptom-check").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1112,7 +1096,7 @@ function initRecordsAndSymptoms() {
       });
       renderSymptomResult(res.assessment);
       await loadSymptomHistory();
-      if ($("toggle-auto-speak").checked) {
+      if ($("toggle-auto-speak")?.checked) {
         speakText(res.assessment.summary, res.assessment.language_code);
       }
     } catch (err) {
@@ -1141,10 +1125,11 @@ function ensureMap(lat, lon) {
 
 function renderNearbyPlacesList() {
   const container = $("nearby-results-list");
-  const filtered =
+  const filtered = (
     state.nearbyFilter === "all"
       ? state.nearbyPlaces
-      : state.nearbyPlaces.filter((p) => p.category === state.nearbyFilter);
+      : state.nearbyPlaces.filter((p) => p.category === state.nearbyFilter)
+  ).slice(0, 5);
 
   if (state.mapLayerGroup && state.coords && typeof L !== "undefined") {
     state.mapLayerGroup.clearLayers();
@@ -1203,7 +1188,7 @@ function renderNearbyPlacesList() {
 async function fetchAndRenderNearby(lat, lon) {
   updateGpsUi(lat, lon);
   ensureMap(lat, lon);
-  const radius = $("nearby-radius").value;
+  const radius = $("nearby-radius")?.value || "5000";
   $("nearby-results-list").innerHTML = `<p class="muted">Searching OpenStreetMap for nearby clinics, hospitals, and medicine stores...</p>`;
   try {
     const data = await apiFetch(`/api/places/nearby?lat=${lat}&lon=${lon}&radius=${radius}`);
@@ -1216,7 +1201,7 @@ async function fetchAndRenderNearby(lat, lon) {
 
 function initNearby() {
   $("btn-find-gps").addEventListener("click", () => detectGps(true));
-  $("nearby-radius").addEventListener("change", () => {
+  $("nearby-radius")?.addEventListener("change", () => {
     if (state.coords) fetchAndRenderNearby(state.coords.lat, state.coords.lon);
   });
 
@@ -1263,6 +1248,7 @@ function initNearby() {
 // ---- Notifications ----
 function initNotifications() {
   const btn = $("btn-enable-alerts");
+  if (!btn) return;
   const label = $("alert-status-label");
   if (!("Notification" in window)) {
     label.textContent = "Alerts Unavailable";
@@ -1277,7 +1263,7 @@ function initNotifications() {
   });
 
   setInterval(() => {
-    if ($("schedule-date-picker").value === todayIso()) {
+    if ($("schedule-date-picker") && $("schedule-date-picker").value === todayIso()) {
       loadSchedule().catch(() => {});
     }
   }, 30000);

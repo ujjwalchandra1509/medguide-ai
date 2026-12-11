@@ -11,18 +11,18 @@ from pypdf import PdfReader
 
 from app.providers.base import LLMProvider, ProviderError, clean_mime_type
 
-OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions"
+OPENAI_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENAI_TRANSCRIBE_URL = "https://api.openai.com/v1/audio/transcriptions"
 
 
 class OpenAIProvider(LLMProvider):
-    """Calls OpenAI Chat Completions & Whisper Transcription REST APIs."""
+    """Calls OpenAI-compatible (OpenRouter) Chat Completions & Transcription REST APIs."""
 
     name = "openai"
 
-    def __init__(self, api_key: str, model: str = "gpt-4o-mini") -> None:
+    def __init__(self, api_key: str, model: str = "openrouter/free") -> None:
         self.api_key = api_key.strip()
-        self.model = model.strip() or "gpt-4o-mini"
+        self.model = model.strip() or "openrouter/free"
 
     def _ensure_key(self) -> None:
         if not self.api_key:

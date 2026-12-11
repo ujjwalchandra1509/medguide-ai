@@ -104,7 +104,7 @@ def client(tmp_path, monkeypatch):
 def test_health_and_settings_endpoints(client):
     res = client.get("/api/health")
     assert res.status_code == 200
-    assert res.json()["active_provider"] == "gemini"
+    assert res.json()["active_provider"] == "openai"
 
     put_res = client.put(
         "/api/settings",

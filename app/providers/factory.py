@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import Request
 
-from app.config import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL
+from app.config import DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, ENV_OPENAI_API_KEY
 from app.database import Database, db as default_db
 from app.providers.base import LLMProvider, ProviderError
 from app.providers.gemini_provider import GeminiProvider
@@ -27,7 +27,7 @@ def get_provider_by_name(
         return GeminiProvider(api_key=key, model=mdl)
 
     if name == "openai":
-        key = api_key if api_key is not None else settings.get("openai_api_key", "")
+        key = api_key if api_key is not None else (settings.get("openai_api_key", "") or ENV_OPENAI_API_KEY)
         mdl = model or settings.get("openai_model") or DEFAULT_OPENAI_MODEL
         return OpenAIProvider(api_key=key, model=mdl)
 

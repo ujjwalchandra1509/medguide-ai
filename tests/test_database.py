@@ -18,7 +18,7 @@ def test_settings_default_gemini_and_switch(tmp_path):
     db.init_db()
 
     settings = db.get_settings()
-    assert settings["ai_provider"] == "gemini"
+    assert settings["ai_provider"] == "openai"
 
     db.update_settings({"ai_provider": "openai", "openai_api_key": "sk-test-12345678"})
     updated = db.get_settings()

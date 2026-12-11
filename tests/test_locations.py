@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from app.services.locations_service import haversine_km, parse_overpass_elements
+from app.services.locations_service import (
+    haversine_km,
+    parse_geoapify_features,
+    parse_overpass_elements,
+)
 
 
 def test_haversine_km():
@@ -61,3 +65,39 @@ def test_parse_overpass_elements_dedup_and_sort():
     assert places[2]["name"] == "City General Hospital"
     assert places[2]["emergency"] == "yes"
     assert "openstreetmap.org/directions" in places[0]["directions_url"]
+
+
+def test_parse_geoapify_features_normalizes_medical_places():
+    features = [
+        {
+            "properties": {
+                "place_id": "hospital-1",
+                "name": "City General Hospital",
+                "lat": 28.6200,
+                "lon": 77.2092,
+                "formatted": "City General Hospital, Main Road",
+                "categories": ["healthcare.hospital"],
+            }
+        },
+        {
+            "properties": {
+                "place_id": "clinic-1",
+                "name": "CareFirst Clinic",
+                "lat": 28.6150,
+                "lon": 77.2095,
+                "formatted": "CareFirst Clinic, Market Road",
+                "categories": ["healthcare.clinic_or_praxis"],
+            }
+        },
+    ]
+
+    places = parse_geoapify_features(
+        features,
+        origin_lat=28.6139,
+        origin_lon=77.2090,
+        allowed_categories=("hospital", "clinic", "pharmacy"),
+    )
+
+    assert [place["name"] for place in places] == ["CareFirst Clinic", "City General Hospital"]
+    assert places[0]["category"] == "clinic"
+    assert places[1]["category"] == "hospital"

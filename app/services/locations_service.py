@@ -12,7 +12,9 @@ OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
-NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+GEOAPIFY_SEARCH_URL = "https://api.geoapify.com/v1/geocode/search"
+GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
+GEOAPIFY_API_KEY = "f6fff81e8b6a4117a6d965f7cdeae2d6"
 USER_AGENT = "MedGuideAI/1.0 (local medical assistant)"
 
 # Simple TTL cache: {(round_lat, round_lon, radius, cats_tuple): (timestamp, places)}
@@ -145,23 +147,87 @@ def parse_overpass_elements(
     return places
 
 
+def parse_geoapify_features(
+    features: list[dict[str, Any]],
+    origin_lat: float,
+    origin_lon: float,
+    allowed_categories: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    """Normalize Geoapify medical-place features."""
+    places: list[dict[str, Any]] = []
+    seen: set[tuple[str, float, float]] = set()
+
+    for feature in features:
+        props = feature.get("properties") or {}
+        categories = props.get("categories") or []
+        if "healthcare.hospital" in categories:
+            category = "hospital"
+        elif "healthcare.pharmacy" in categories:
+            category = "pharmacy"
+        elif "healthcare.clinic_or_praxis" in categories:
+            category = "clinic"
+        else:
+            continue
+        if category not in allowed_categories:
+            continue
+
+        lat = props.get("lat")
+        lon = props.get("lon")
+        if lat is None or lon is None:
+            continue
+        name = (props.get("name") or {
+            "hospital": "Hospital",
+            "clinic": "Clinic / Doctor",
+            "pharmacy": "Medicine Store / Pharmacy",
+        }[category]).strip()
+        dedup_key = (name.lower(), round(float(lat), 4), round(float(lon), 4))
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        raw = (props.get("datasource") or {}).get("raw") or {}
+        contact = props.get("contact") or {}
+        dist_km = haversine_km(origin_lat, origin_lon, float(lat), float(lon))
+        places.append(
+            {
+                "osm_id": f"geoapify/{props.get('place_id', '')}",
+                "name": name,
+                "category": category,
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "distance_km": round(dist_km, 2),
+                "distance_meters": int(round(dist_km * 1000)),
+                "address": props.get("formatted", "") or "",
+                "phone": str(contact.get("phone") or raw.get("phone") or raw.get("contact:phone") or ""),
+                "opening_hours": raw.get("opening_hours") or "",
+                "emergency": raw.get("emergency") or "",
+                "directions_url": (
+                    f"https://www.openstreetmap.org/directions?engine=fossgis_osrm_car"
+                    f"&route={origin_lat}%2C{origin_lon}%3B{lat}%2C{lon}"
+                ),
+            }
+        )
+
+    places.sort(key=lambda p: p["distance_meters"])
+    return places
+
+
 async def geocode_address(query: str) -> list[dict[str, Any]]:
-    """Convert an address, city, or neighborhood into lat/lon candidates via Nominatim."""
+    """Convert an address, city, or neighborhood into lat/lon candidates via Geoapify."""
     if not query.strip():
         return []
-    params = {"q": query.strip(), "format": "jsonv2", "limit": 5}
-    headers = {"User-Agent": USER_AGENT}
+    params = {"text": query.strip(), "apiKey": GEOAPIFY_API_KEY, "limit": 5}
     async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(NOMINATIM_SEARCH_URL, params=params, headers=headers)
+        resp = await client.get(GEOAPIFY_SEARCH_URL, params=params)
         resp.raise_for_status()
-        items = resp.json()
+        features = resp.json().get("features", [])
     return [
         {
-            "display_name": item.get("display_name", ""),
-            "latitude": float(item["lat"]),
-            "longitude": float(item["lon"]),
+            "display_name": feature.get("properties", {}).get("formatted", ""),
+            "latitude": float(feature["properties"]["lat"]),
+            "longitude": float(feature["properties"]["lon"]),
         }
-        for item in items
+        for feature in features
     ]
 
 
@@ -172,7 +238,7 @@ async def find_nearby_places(
     categories: tuple[str, ...] = ("hospital", "clinic", "pharmacy"),
     limit: int = 30,
 ) -> dict[str, Any]:
-    """Query OpenStreetMap Overpass API for nearby hospitals, clinics, and medicine stores."""
+    """Query Geoapify Places API for nearby hospitals, clinics, and medicine stores."""
     clean_cats = tuple(sorted({c for c in categories if c in ("hospital", "clinic", "pharmacy")}))
     if not clean_cats:
         clean_cats = ("clinic", "hospital", "pharmacy")
@@ -186,31 +252,34 @@ async def find_nearby_places(
             "longitude": longitude,
             "radius_meters": radius_meters,
             "places": cached[1][:limit],
-            "source": "openstreetmap_cache",
+            "source": "geoapify_cache",
         }
 
-    query = _build_overpass_query(latitude, longitude, radius_meters, clean_cats)
-    headers = {"User-Agent": USER_AGENT}
-    last_error: Exception | None = None
-
-    for endpoint in OVERPASS_ENDPOINTS:
-        try:
-            async with httpx.AsyncClient(timeout=22.0) as client:
-                resp = await client.post(endpoint, data={"data": query}, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
-            elements = data.get("elements") or []
-            places = parse_overpass_elements(elements, latitude, longitude, clean_cats)
-            _NEARBY_CACHE[cache_key] = (now, places)
-            return {
-                "latitude": latitude,
-                "longitude": longitude,
-                "radius_meters": radius_meters,
-                "places": places[:limit],
-                "source": "openstreetmap",
-            }
-        except Exception as exc:
-            last_error = exc
-            continue
-
-    raise RuntimeError(f"Could not reach OpenStreetMap Overpass API: {last_error}")
+    category_map = {
+        "hospital": "healthcare.hospital",
+        "clinic": "healthcare.clinic_or_praxis",
+        "pharmacy": "healthcare.pharmacy",
+    }
+    params = {
+        "categories": ",".join(category_map[c] for c in clean_cats),
+        "filter": f"circle:{longitude},{latitude},{radius_meters}",
+        "bias": f"proximity:{longitude},{latitude}",
+        "limit": limit,
+        "apiKey": GEOAPIFY_API_KEY,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=22.0) as client:
+            resp = await client.get(GEOAPIFY_PLACES_URL, params=params)
+            resp.raise_for_status()
+            features = resp.json().get("features", [])
+        places = parse_geoapify_features(features, latitude, longitude, clean_cats)
+        _NEARBY_CACHE[cache_key] = (now, places)
+        return {
+            "latitude": latitude,
+            "longitude": longitude,
+            "radius_meters": radius_meters,
+            "places": places[:limit],
+            "source": "geoapify",
+        }
+    except Exception as exc:
+        raise RuntimeError("Could not reach Geoapify Places API") from exc
