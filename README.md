@@ -43,6 +43,7 @@ You need Python 3.10 or later.
 - Set `CYBERWAVE_API_KEY` to check the workspace API from the backend. The key is never sent to browser code.
 - `OPENFDA_API_KEY` is optional and remains server-side. Label lookup may also work without one, subject to public rate limits.
 - `GEOAPIFY_API_KEY` is optional; OpenStreetMap Nominatim and Overpass are used when it is absent.
+- `TOMTOM_API_KEY` is optional; when set, TomTom is used for address geocoding and nearby care searches, ahead of Geoapify and OpenStreetMap.
 - ArgosX scanning, Teamski/Graphify repository connection, and Livefolio/Fueler publication require their event accounts and a deployed app/repository; the sponsor board links to those destinations.
 
 Set Supabase Auth's site and redirect URLs to the deployed app when deploying. Set environment variables in the deployment platform rather than committing secrets.

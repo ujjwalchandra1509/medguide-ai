@@ -124,11 +124,25 @@ def test_health_and_settings_endpoints(client):
     body = put_res.json()
     assert body["ai_provider"] == "openai"
     assert body["openai_configured"] is True
-    assert body["openai_key_masked"] == "sk-1...cdef"
+    assert "openai_key_masked" not in body
+    assert "sk-1234567890abcdef" not in put_res.text
 
     # Switch back to gemini
     client.put("/api/settings", json={"ai_provider": "gemini"})
     assert client.get("/api/settings").json()["ai_provider"] == "gemini"
+
+
+def test_settings_endpoint_does_not_expose_server_keys(client, monkeypatch):
+    monkeypatch.setattr("app.routers.settings.ENV_OPENAI_API_KEY", "server-openrouter-secret")
+    monkeypatch.setattr("app.routers.settings.GNANI_API_KEY", "server-gnani-secret")
+
+    response = client.get("/api/settings")
+
+    assert response.status_code == 200
+    assert response.json()["openai_configured"] is True
+    assert response.json()["gnani_configured"] is True
+    assert "server-openrouter-secret" not in response.text
+    assert "server-gnani-secret" not in response.text
 
 
 def test_prescription_parse_schedule_and_symptom_flow(client, monkeypatch):
