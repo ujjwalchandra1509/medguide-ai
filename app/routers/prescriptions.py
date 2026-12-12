@@ -11,6 +11,7 @@ from app.config import UPLOADS_DIR, ensure_directories
 from app.database import db
 from app.models import DoseLogRequest, ManualPrescriptionRequest, PrescriptionTextParseRequest
 from app.providers.factory import get_provider_for_request
+from app.services.drug_label_service import review_medication_labels
 from app.services.prescription_service import (
     build_schedule_for_date,
     generate_ics_calendar,
@@ -35,7 +36,7 @@ def list_prescriptions(active_only: bool = False) -> dict:
 
 
 @router.post("/prescriptions")
-def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
+async def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
     if not payload.medications:
         raise HTTPException(status_code=400, detail="Please include at least one medication.")
     created = db.create_prescription_with_meds(
@@ -49,7 +50,8 @@ def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
         },
         medications=[m.model_dump() for m in payload.medications],
     )
-    return {"prescription": created}
+    label_review = await review_medication_labels([m.model_dump() for m in payload.medications])
+    return {"prescription": created, "label_review": label_review}
 
 
 @router.post("/prescriptions/upload")
@@ -91,6 +93,7 @@ async def upload_and_parse_prescription(
 
     provider = get_provider_for_request(request, db)
     parsed = await parse_prescription_document(provider, file_bytes, mime)
+    parsed["label_review"] = await review_medication_labels(parsed.get("medications") or [])
 
     if save and parsed.get("medications"):
         saved = db.create_prescription_with_meds(
@@ -104,9 +107,19 @@ async def upload_and_parse_prescription(
             },
             medications=parsed["medications"],
         )
-        return {"parsed": parsed, "saved": True, "prescription": saved}
+        return {
+            "parsed": parsed,
+            "saved": True,
+            "prescription": saved,
+            "label_review": parsed["label_review"],
+        }
 
-    return {"parsed": parsed, "saved": False, "file_path": str(stored_path)}
+    return {
+        "parsed": parsed,
+        "saved": False,
+        "file_path": str(stored_path),
+        "label_review": parsed["label_review"],
+    }
 
 
 @router.post("/prescriptions/parse-text")
@@ -115,6 +128,7 @@ async def parse_text_prescription(payload: PrescriptionTextParseRequest, request
         raise HTTPException(status_code=400, detail="Prescription text cannot be empty.")
     provider = get_provider_for_request(request, db)
     parsed = await parse_prescription_text(provider, payload.text)
+    parsed["label_review"] = await review_medication_labels(parsed.get("medications") or [])
     if payload.save and parsed.get("medications"):
         saved = db.create_prescription_with_meds(
             prescription={
@@ -127,8 +141,13 @@ async def parse_text_prescription(payload: PrescriptionTextParseRequest, request
             },
             medications=parsed["medications"],
         )
-        return {"parsed": parsed, "saved": True, "prescription": saved}
-    return {"parsed": parsed, "saved": False}
+        return {
+            "parsed": parsed,
+            "saved": True,
+            "prescription": saved,
+            "label_review": parsed["label_review"],
+        }
+    return {"parsed": parsed, "saved": False, "label_review": parsed["label_review"]}
 
 
 @router.patch("/prescriptions/{prescription_id}/active")

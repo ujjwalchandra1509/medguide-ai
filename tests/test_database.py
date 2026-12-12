@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time
 
 from app.database import Database
 from app.services.prescription_service import (
@@ -61,10 +61,46 @@ def test_prescription_schedule_and_dose_logging(tmp_path):
     sched_after = build_schedule_for_date(today_str, database=db)
     assert sched_after["summary"]["taken"] == 1
     assert sched_after["slots"][0]["status"] == "taken"
+    assert sched_after["slots"][0]["adherence"] in {"on_time", "late"}
+    assert sched_after["summary"][sched_after["slots"][0]["adherence"]] == 1
 
     ics = generate_ics_calendar(database=db)
     assert "BEGIN:VCALENDAR" in ics
     assert "Take Paracetamol (650mg)" in ics
+
+
+def test_reminder_becomes_due_at_scheduled_time_not_early(tmp_path, monkeypatch):
+    import app.services.prescription_service as prescription_service
+
+    today = date.today()
+
+    class FrozenDateTime(datetime):
+        current = datetime.combine(today, time(10, 0))
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    database = Database(tmp_path / "reminder_test.db")
+    database.init_db()
+    database.create_prescription_with_meds(
+        prescription={"prescribed_date": today.isoformat()},
+        medications=[
+            {
+                "name": "Medicine",
+                "times": ["10:15"],
+                "start_date": today.isoformat(),
+            }
+        ],
+    )
+    monkeypatch.setattr(prescription_service, "datetime", FrozenDateTime)
+
+    before_dose = build_schedule_for_date(today.isoformat(), database=database)
+    assert before_dose["slots"][0]["status"] == "upcoming"
+
+    FrozenDateTime.current = datetime.combine(today, time(10, 15))
+    at_dose = build_schedule_for_date(today.isoformat(), database=database)
+    assert at_dose["slots"][0]["status"] == "due_now"
 
 
 def test_normalize_parsed_prescription_shorthand():

@@ -123,6 +123,25 @@ def test_health_and_settings_endpoints(client):
 
 def test_prescription_parse_schedule_and_symptom_flow(client, monkeypatch):
     fake_provider = FakeMultilingualProvider()
+
+    async def fake_label_review(medications):
+        return {
+            "provider": "openFDA",
+            "status": "not_confirmed",
+            "scope": "Per-medication FDA label text only; not a comprehensive or pairwise drug-interaction check.",
+            "medications": [
+                {
+                    "medication": medication["name"],
+                    "status": "label_not_found",
+                    "interaction_section": "",
+                    "message": "No exact-name-matched openFDA label was found; this is not a safety conclusion.",
+                    "source": "openFDA",
+                }
+                for medication in medications
+            ],
+        }
+
+    monkeypatch.setattr("app.routers.prescriptions.review_medication_labels", fake_label_review)
     monkeypatch.setattr("app.routers.prescriptions.get_provider_for_request", lambda _req, _db: fake_provider)
     monkeypatch.setattr("app.routers.records.get_provider_for_request", lambda _req, _db: fake_provider)
     monkeypatch.setattr("app.routers.chat.get_provider_for_request", lambda _req, _db: fake_provider)
@@ -134,6 +153,8 @@ def test_prescription_parse_schedule_and_symptom_flow(client, monkeypatch):
     )
     assert rx_res.status_code == 200
     assert rx_res.json()["saved"] is True
+    assert rx_res.json()["label_review"]["provider"] == "openFDA"
+    assert rx_res.json()["label_review"]["status"] == "not_confirmed"
 
     # 2. Check today's schedule & log dose
     sched = client.get("/api/schedule").json()
@@ -223,3 +244,42 @@ def test_per_request_user_api_key_headers(client):
     assert isinstance(provider, OpenAIProvider)
     assert provider.api_key == "sk-user-own-key-999"
     assert provider.model == "gpt-4o"
+
+
+def test_uploaded_prescription_includes_openfda_label_review(client, tmp_path, monkeypatch):
+    async def fake_label_review(medications):
+        return {
+            "provider": "openFDA",
+            "status": "not_confirmed",
+            "scope": "Per-medication FDA label text only; not a comprehensive or pairwise drug-interaction check.",
+            "medications": [
+                {
+                    "medication": medication["name"],
+                    "status": "label_not_found",
+                    "interaction_section": "",
+                    "message": "No exact-name-matched openFDA label was found; this is not a safety conclusion.",
+                    "source": "openFDA",
+                }
+                for medication in medications
+            ],
+        }
+
+    monkeypatch.setattr(
+        "app.routers.prescriptions.get_provider_for_request",
+        lambda _req, _db: FakeMultilingualProvider(),
+    )
+    monkeypatch.setattr("app.routers.prescriptions.review_medication_labels", fake_label_review)
+    monkeypatch.setattr("app.routers.prescriptions.UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr("app.routers.prescriptions.ensure_directories", lambda: None)
+
+    response = client.post(
+        "/api/prescriptions/upload",
+        files={"file": ("prescription.png", b"test-image", "image/png")},
+        data={"save": "false"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["saved"] is False
+    assert body["label_review"]["provider"] == "openFDA"
+    assert body["parsed"]["label_review"]["status"] == "not_confirmed"

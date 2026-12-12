@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <!-- Ambient Health Animated Video Background -->
@@ -52,6 +52,7 @@
         <button id="btn-dismiss-alert" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
       </div>
     </div>
+    <div id="label-review-banner" class="label-review hidden" role="status" aria-live="polite"></div>
 
     <!-- Main Navigation Tabs -->
     <nav class="main-nav" role="tablist" aria-label="Primary sections">
@@ -144,6 +145,25 @@
 
       <!-- TAB 2: PRESCRIPTIONS -->
       <section id="tab-schedule" class="tab-panel">
+        <div class="card schedule-tracker">
+          <div class="card-header wrap">
+            <div>
+              <h2>Medicine Schedule &amp; Adherence</h2>
+              <p class="muted">Keep this page open for browser reminders. Mark each dose taken or skipped to track adherence.</p>
+            </div>
+            <div class="header-controls">
+              <label class="small" for="schedule-date-picker">Schedule date</label>
+              <input id="schedule-date-picker" type="date" />
+              <button id="btn-enable-alerts" class="btn btn-outline btn-sm" type="button">Enable browser reminders</button>
+              <span id="alert-status-label" class="badge badge-muted">Reminders not enabled</span>
+            </div>
+          </div>
+          <p id="reminder-error" class="muted small hidden" role="status"></p>
+          <p class="muted small">Browser alerts begin at the scheduled time and are checked about every 30 seconds. Keep this page open and allow notifications. On-time means marked taken from 20 minutes before to 60 minutes after the scheduled time; reminders do not run while this page is closed.</p>
+          <div id="schedule-stats" class="stats-row"></div>
+          <div id="daily-schedule-list" class="schedule-list"></div>
+        </div>
+
         <div class="two-col-grid">
           <!-- Left: Add Prescription -->
           <div class="card">
@@ -201,6 +221,8 @@
                 <input type="text" id="preview-diagnosis" placeholder="Diagnosis" />
               </div>
               <div id="preview-meds-list" class="stack"></div>
+              <div id="preview-label-review" class="label-review"></div>
+              <p class="muted small">This review reflects the extracted medicine names; it is run again when you confirm and save edits.</p>
               <button type="button" id="btn-save-preview" class="btn btn-primary full-width">Confirm &amp; Save Prescription</button>
             </div>
           </div>
@@ -262,7 +284,7 @@
           <div class="card-header wrap">
             <div>
               <h2>Nearby Clinics, Hospitals &amp; Pharmacies</h2>
-              <p class="muted">Powered by OpenStreetMap &amp; browser GPS.</p>
+              <p class="muted">Place details from OpenStreetMap / Geoapify. Contact numbers are shown only when the listing provides them with an explicit role.</p>
             </div>
             <div class="header-controls">
               <button id="btn-find-gps" class="btn btn-primary" type="button">📍 Use My GPS</button>
@@ -294,6 +316,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
