@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from app.database import Database, db as default_db
@@ -223,8 +223,17 @@ def build_schedule_for_date(
         for time_str in med.get("times") or ["08:00"]:
             norm_time = normalize_time_str(time_str) or "08:00"
             log_entry = dose_logs.get((med["id"], norm_time))
+            adherence = None
             if log_entry:
                 status = log_entry["status"]
+                if status == "taken":
+                    try:
+                        scheduled_at = datetime.combine(target_dt, time.fromisoformat(norm_time))
+                        logged_at = datetime.fromisoformat(log_entry["logged_at"])
+                        minutes_from_schedule = (logged_at - scheduled_at).total_seconds() / 60
+                        adherence = "on_time" if -20 <= minutes_from_schedule <= 60 else "late"
+                    except (TypeError, ValueError):
+                        adherence = "unavailable"
             elif target_dt < today_dt:
                 status = "missed"
             elif target_dt > today_dt:
@@ -254,6 +263,7 @@ def build_schedule_for_date(
                     "scheduled_date": target_str,
                     "scheduled_time": norm_time,
                     "status": status,
+                    "adherence": adherence,
                     "logged_at": log_entry["logged_at"] if log_entry else None,
                 }
             )
@@ -263,6 +273,8 @@ def build_schedule_for_date(
     summary = {
         "total": len(slots),
         "taken": sum(1 for s in slots if s["status"] == "taken"),
+        "on_time": sum(1 for s in slots if s["adherence"] == "on_time"),
+        "late": sum(1 for s in slots if s["adherence"] == "late"),
         "due_now": sum(1 for s in slots if s["status"] == "due_now"),
         "upcoming": sum(1 for s in slots if s["status"] == "upcoming"),
         "missed": sum(1 for s in slots if s["status"] == "missed"),

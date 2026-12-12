@@ -8,13 +8,14 @@ from typing import Any
 
 import httpx
 
+from app.config import GEOAPIFY_API_KEY
+
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
 GEOAPIFY_SEARCH_URL = "https://api.geoapify.com/v1/geocode/search"
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
-GEOAPIFY_API_KEY = "f6fff81e8b6a4117a6d965f7cdeae2d6"
 USER_AGENT = "MedGuideAI/1.0 (local medical assistant)"
 
 # Simple TTL cache: {(round_lat, round_lon, radius, cats_tuple): (timestamp, places)}
@@ -42,6 +43,28 @@ def _format_address(tags: dict[str, str]) -> str:
     ]
     joined = ", ".join(p.strip() for p in parts if p and p.strip())
     return joined or tags.get("addr:full", "").strip()
+
+
+def _contact_numbers(tags: dict[str, Any]) -> dict[str, str]:
+    """Return contact numbers only when the source explicitly assigns their role."""
+
+    def first_value(keys: tuple[str, ...]) -> str:
+        for key in keys:
+            value = tags.get(key)
+            if value and str(value).strip():
+                return str(value).strip()
+        return ""
+
+    return {
+        "phone": first_value(("phone", "contact:phone")),
+        "emergency_phone": first_value(("emergency:phone", "contact:emergency:phone")),
+        "receptionist_phone": first_value(
+            ("reception:phone", "contact:reception_phone", "contact:reception:phone")
+        ),
+        "emergency_doctor_phone": first_value(
+            ("emergency:doctor:phone", "contact:emergency_doctor_phone", "contact:emergency:doctor:phone")
+        ),
+    }
 
 
 def _classify_category(tags: dict[str, str]) -> str:
@@ -123,6 +146,7 @@ def parse_overpass_elements(
         seen.add(dedup_key)
 
         dist_km = haversine_km(origin_lat, origin_lon, float(lat), float(lon))
+        contacts = _contact_numbers(tags)
         places.append(
             {
                 "osm_id": f"{el.get('type', 'node')}/{el.get('id')}",
@@ -133,7 +157,8 @@ def parse_overpass_elements(
                 "distance_km": round(dist_km, 2),
                 "distance_meters": int(round(dist_km * 1000)),
                 "address": _format_address(tags),
-                "phone": tags.get("phone") or tags.get("contact:phone") or "",
+                **contacts,
+                "contact_source": "OpenStreetMap",
                 "opening_hours": tags.get("opening_hours") or "",
                 "emergency": tags.get("emergency") or "",
                 "directions_url": (
@@ -187,6 +212,7 @@ def parse_geoapify_features(
 
         raw = (props.get("datasource") or {}).get("raw") or {}
         contact = props.get("contact") or {}
+        contacts = _contact_numbers({**raw, **contact})
         dist_km = haversine_km(origin_lat, origin_lon, float(lat), float(lon))
         places.append(
             {
@@ -198,7 +224,8 @@ def parse_geoapify_features(
                 "distance_km": round(dist_km, 2),
                 "distance_meters": int(round(dist_km * 1000)),
                 "address": props.get("formatted", "") or "",
-                "phone": str(contact.get("phone") or raw.get("phone") or raw.get("contact:phone") or ""),
+                **contacts,
+                "contact_source": "Geoapify",
                 "opening_hours": raw.get("opening_hours") or "",
                 "emergency": raw.get("emergency") or "",
                 "directions_url": (
@@ -216,6 +243,8 @@ async def geocode_address(query: str) -> list[dict[str, Any]]:
     """Convert an address, city, or neighborhood into lat/lon candidates via Geoapify."""
     if not query.strip():
         return []
+    if not GEOAPIFY_API_KEY:
+        raise RuntimeError("Geoapify API key is not configured on the server.")
     params = {"text": query.strip(), "apiKey": GEOAPIFY_API_KEY, "limit": 5}
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(GEOAPIFY_SEARCH_URL, params=params)
@@ -242,6 +271,8 @@ async def find_nearby_places(
     clean_cats = tuple(sorted({c for c in categories if c in ("hospital", "clinic", "pharmacy")}))
     if not clean_cats:
         clean_cats = ("clinic", "hospital", "pharmacy")
+    if not GEOAPIFY_API_KEY:
+        raise RuntimeError("Geoapify API key is not configured on the server.")
 
     cache_key = (round(latitude, 3), round(longitude, 3), int(radius_meters), clean_cats)
     now = time.time()

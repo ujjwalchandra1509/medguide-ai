@@ -61,6 +61,8 @@ def test_prescription_schedule_and_dose_logging(tmp_path):
     sched_after = build_schedule_for_date(today_str, database=db)
     assert sched_after["summary"]["taken"] == 1
     assert sched_after["slots"][0]["status"] == "taken"
+    assert sched_after["slots"][0]["adherence"] in {"on_time", "late"}
+    assert sched_after["summary"][sched_after["slots"][0]["adherence"]] == 1
 
     ics = generate_ics_calendar(database=db)
     assert "BEGIN:VCALENDAR" in ics

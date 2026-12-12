@@ -21,10 +21,9 @@ DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip(
 DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "openrouter/free").strip() or "openrouter/free"
 
 ENV_GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-ENV_OPENAI_API_KEY = os.getenv(
-    "OPENAI_API_KEY",
-    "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",
-).strip()
+ENV_OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+GEOAPIFY_API_KEY = os.getenv("GEOAPIFY_API_KEY", "").strip()
+OPENFDA_API_KEY = os.getenv("OPENFDA_API_KEY", "").strip()
 
 
 def ensure_directories() -> None:

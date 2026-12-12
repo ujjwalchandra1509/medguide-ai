@@ -85,6 +85,40 @@ function formatMealLabel(meal) {
   return map[meal] || meal;
 }
 
+function renderLabelReview(review, container) {
+  if (!container) return;
+  if (!review) {
+    container.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+
+  const medicationSections = (review.medications || []).map((item) => {
+    let detail;
+    if (item.status === "label_section_found") {
+      detail = `
+        <p class="muted small">${escapeHtml(item.message)}</p>
+        <div class="label-text">${escapeHtml(item.interaction_section)}</div>`;
+    } else {
+      detail = `<p class="muted small">${escapeHtml(item.message)}</p>`;
+    }
+    return `
+      <div class="label-medication">
+        <strong>${escapeHtml(item.medication)}</strong>
+        ${item.label_name ? `<span class="muted small"> — matched label: ${escapeHtml(item.label_name)}</span>` : ""}
+        ${detail}
+        ${item.source_url ? `<a class="small" href="${escapeHtml(item.source_url)}" target="_blank" rel="noopener">View openFDA source ↗</a>` : ""}
+      </div>`;
+  }).join("");
+
+  container.classList.remove("hidden");
+  container.innerHTML = `
+    <strong>openFDA label review — informational only</strong>
+    <p class="muted small">${escapeHtml(review.scope || "Label text only; not a comprehensive or pairwise drug-interaction check. A missing result does not mean a combination is safe.")}</p>
+    ${medicationSections || `<p class="muted small">No medication labels were checked.</p>`}
+    <p class="muted small"><strong>This does not confirm or rule out an interaction between your prescribed medicines.</strong> Ask your doctor or pharmacist about combinations.</p>`;
+}
+
 function playChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -530,6 +564,8 @@ async function loadSchedule() {
   const picker = $("schedule-date-picker");
   const targetDate = (picker && picker.value) || todayIso();
   const data = await apiFetch(`/api/schedule?target_date=${encodeURIComponent(targetDate)}`);
+  const reminderError = $("reminder-error");
+  if (reminderError) reminderError.classList.add("hidden");
 
   const s = data.summary;
   if ($("schedule-stats")) {
@@ -538,6 +574,8 @@ async function loadSchedule() {
     <span class="stat-pill">Due Now: <strong>${s.due_now}</strong></span>
     <span class="stat-pill">Upcoming: <strong>${s.upcoming}</strong></span>
     <span class="stat-pill">Taken: <strong>${s.taken}</strong></span>
+    <span class="stat-pill">On time: <strong>${s.on_time || 0}</strong></span>
+    <span class="stat-pill">Late: <strong>${s.late || 0}</strong></span>
     <span class="stat-pill">Missed: <strong>${s.missed}</strong></span>
   `;
   }
@@ -551,6 +589,7 @@ async function loadSchedule() {
     data.slots.forEach((slot) => {
       const card = document.createElement("div");
       card.className = `dose-card status-${slot.status}`;
+      const adherenceLabel = slot.adherence === "on_time" ? "Taken on time" : slot.adherence === "late" ? "Taken late" : "";
       card.innerHTML = `
         <div class="dose-time">${escapeHtml(slot.scheduled_time)}</div>
         <div class="dose-info">
@@ -561,6 +600,7 @@ async function loadSchedule() {
           <div class="muted small">
             ${escapeHtml(formatMealLabel(slot.meal_timing))}
             ${slot.instructions ? " • " + escapeHtml(slot.instructions) : ""}
+            ${adherenceLabel ? `<span class="adherence-label">${escapeHtml(adherenceLabel)}</span>` : ""}
           </div>
         </div>
         <div class="dose-actions">
@@ -577,23 +617,24 @@ async function loadSchedule() {
   // Update Quick Schedule sidebar if viewing today
   if (targetDate === todayIso()) {
     const qList = $("quick-schedule-list");
-    if (!qList) return;
-    if (!data.slots.length) {
-      qList.innerHTML = `<p class="muted small">No medicines scheduled for today yet.</p>`;
-    } else {
-      qList.innerHTML = "";
-      data.slots.slice(0, 6).forEach((slot) => {
-        const item = document.createElement("div");
-        item.className = "mini-place";
-        item.innerHTML = `
-          <div>
-            <strong>${escapeHtml(slot.scheduled_time)} — ${escapeHtml(slot.name)}</strong>
-            <div class="muted small">${escapeHtml(slot.dosage)} • ${escapeHtml(formatMealLabel(slot.meal_timing))}</div>
-          </div>
-          <span class="badge badge-${escapeHtml(slot.status)}">${escapeHtml(slot.status.replace("_", " "))}</span>
-        `;
-        qList.appendChild(item);
-      });
+    if (qList) {
+      if (!data.slots.length) {
+        qList.innerHTML = `<p class="muted small">No medicines scheduled for today yet.</p>`;
+      } else {
+        qList.innerHTML = "";
+        data.slots.slice(0, 6).forEach((slot) => {
+          const item = document.createElement("div");
+          item.className = "mini-place";
+          item.innerHTML = `
+            <div>
+              <strong>${escapeHtml(slot.scheduled_time)} — ${escapeHtml(slot.name)}</strong>
+              <div class="muted small">${escapeHtml(slot.dosage)} • ${escapeHtml(formatMealLabel(slot.meal_timing))}</div>
+            </div>
+            <span class="badge badge-${escapeHtml(slot.status)}">${escapeHtml(slot.status.replace("_", " "))}</span>
+          `;
+          qList.appendChild(item);
+        });
+      }
     }
     checkDueAlerts(data.slots);
   }
@@ -688,6 +729,7 @@ async function loadPrescriptions() {
 
 function showParsedPreview(parsed) {
   state.previewPrescription = parsed;
+  renderLabelReview(parsed.label_review, $("preview-label-review"));
   $("preview-doctor").value = parsed.doctor_name || "";
   $("preview-diagnosis").value = parsed.diagnosis || "";
   const container = $("preview-meds-list");
@@ -780,6 +822,7 @@ function initPrescriptions() {
       form.append("save", previewOnly ? "false" : "true");
       const res = await apiFetch("/api/prescriptions/upload", { method: "POST", body: form });
       if (res.saved) {
+        renderLabelReview(res.label_review, $("label-review-banner"));
         await loadPrescriptions();
         await loadSchedule();
       } else {
@@ -808,6 +851,7 @@ function initPrescriptions() {
         body: JSON.stringify({ text, save: !previewOnly }),
       });
       if (res.saved) {
+        renderLabelReview(res.label_review, $("label-review-banner"));
         $("rx-raw-text").value = "";
         await loadPrescriptions();
         await loadSchedule();
@@ -850,7 +894,7 @@ function initPrescriptions() {
     });
 
     try {
-      await apiFetch("/api/prescriptions", {
+      const saved = await apiFetch("/api/prescriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -863,6 +907,7 @@ function initPrescriptions() {
           medications: meds,
         }),
       });
+      renderLabelReview(saved.label_review, $("label-review-banner"));
       $("rx-preview-box").classList.add("hidden");
       state.previewPrescription = null;
       await loadPrescriptions();
@@ -896,7 +941,7 @@ function initPrescriptions() {
       });
     });
     try {
-      await apiFetch("/api/prescriptions", {
+      const saved = await apiFetch("/api/prescriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -907,6 +952,7 @@ function initPrescriptions() {
           medications: meds,
         }),
       });
+      renderLabelReview(saved.label_review, $("label-review-banner"));
       $("form-manual-rx").reset();
       $("manual-meds-container").innerHTML = "";
       addManualMedRow();
@@ -1123,6 +1169,18 @@ function ensureMap(lat, lon) {
   }
 }
 
+function placeContactLines(place) {
+  const contacts = [
+    ["Main phone", place.phone],
+    ["Emergency phone", place.emergency_phone],
+    ["Receptionist", place.receptionist_phone],
+    ["Emergency doctor", place.emergency_doctor_phone],
+  ];
+  return contacts
+    .map(([label, value]) => `${escapeHtml(label)}: ${value ? escapeHtml(value) : "Not listed"}`)
+    .join("<br/>");
+}
+
 function renderNearbyPlacesList() {
   const container = $("nearby-results-list");
   const filtered = (
@@ -1151,7 +1209,11 @@ function renderNearbyPlacesList() {
         fillColor: colorMap[p.category] || "#0284c7",
         fillOpacity: 0.9,
       })
-        .bindPopup(`<strong>${escapeHtml(p.name)}</strong><br/>${escapeHtml(p.category)} • ${p.distance_km} km`)
+        .bindPopup(`
+          <strong>${escapeHtml(p.name)}</strong><br/>
+          ${escapeHtml(p.category)} • ${escapeHtml(p.distance_km)} km<br/>
+          ${placeContactLines(p)}<br/>
+          <span class="muted small">Contact source: ${escapeHtml(p.contact_source || "Not specified")}</span>`)
         .addTo(state.mapLayerGroup);
     });
   }
@@ -1175,10 +1237,13 @@ function renderNearbyPlacesList() {
         <a class="btn btn-outline btn-sm" href="${escapeHtml(p.directions_url)}" target="_blank" rel="noopener">Directions ↗</a>
       </div>
       ${p.address ? `<div class="small">${escapeHtml(p.address)}</div>` : ""}
+      <div class="small place-contacts">
+        ${placeContactLines(p)}
+        <div class="muted small">Contact source: ${escapeHtml(p.contact_source || "Not specified")}</div>
+      </div>
       <div class="muted small">
-        ${p.phone ? `📞 ${escapeHtml(p.phone)}` : ""}
-        ${p.opening_hours ? ` • 🕒 ${escapeHtml(p.opening_hours)}` : ""}
-        ${p.emergency === "yes" ? ` • <strong style="color:#be123c">24/7 Emergency</strong>` : ""}
+        ${p.opening_hours ? `🕒 ${escapeHtml(p.opening_hours)}` : ""}
+        ${p.emergency === "yes" ? ` • Emergency service listed by source` : ""}
       </div>
     `;
     container.appendChild(card);
@@ -1252,19 +1317,33 @@ function initNotifications() {
   const label = $("alert-status-label");
   if (!("Notification" in window)) {
     label.textContent = "Alerts Unavailable";
-    return;
+    btn.disabled = true;
+  } else {
+    if (Notification.permission === "granted") {
+      label.textContent = "Reminders On";
+    } else if (Notification.permission === "denied") {
+      label.textContent = "Reminders Blocked";
+    }
+    btn.addEventListener("click", async () => {
+      try {
+        const perm = await Notification.requestPermission();
+        label.textContent = perm === "granted" ? "Reminders On" : "Reminders Blocked";
+        if (perm === "granted") await loadSchedule();
+      } catch {
+        label.textContent = "Reminders unavailable";
+      }
+    });
   }
-  if (Notification.permission === "granted") {
-    label.textContent = "Reminders On";
-  }
-  btn.addEventListener("click", async () => {
-    const perm = await Notification.requestPermission();
-    label.textContent = perm === "granted" ? "Reminders On" : "Reminders Blocked";
-  });
 
   setInterval(() => {
     if ($("schedule-date-picker") && $("schedule-date-picker").value === todayIso()) {
-      loadSchedule().catch(() => {});
+      loadSchedule().catch((err) => {
+        const error = $("reminder-error");
+        if (error) {
+          error.textContent = `Reminder schedule could not refresh: ${err.message}`;
+          error.classList.remove("hidden");
+        }
+      });
     }
   }, 30000);
 }

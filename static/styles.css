@@ -541,6 +541,21 @@ input:focus, select:focus, textarea:focus {
   gap: 10px;
 }
 
+.schedule-tracker {
+  margin-bottom: 14px;
+}
+
+.schedule-tracker .header-controls {
+  align-items: center;
+}
+
+.adherence-label {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--success);
+  font-weight: 700;
+}
+
 .dose-card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -645,6 +660,41 @@ input:focus, select:focus, textarea:focus {
   border-radius: 12px;
   padding: 12px;
   background: #fff;
+}
+
+.label-review {
+  margin-top: 12px;
+  border: 1px solid #f59e0b;
+  border-radius: 12px;
+  padding: 12px;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.label-review.hidden {
+  display: none;
+}
+
+.label-medication + .label-medication {
+  border-top: 1px solid #fcd34d;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.label-text {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 9px;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 0.86rem;
+}
+
+.place-contacts {
+  line-height: 1.65;
 }
 
 /* Nearby Map */

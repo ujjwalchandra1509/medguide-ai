@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+
 from app.services.locations_service import (
+    find_nearby_places,
+    geocode_address,
     haversine_km,
     parse_geoapify_features,
     parse_overpass_elements,
@@ -22,7 +28,15 @@ def test_parse_overpass_elements_dedup_and_sort():
             "id": 1,
             "lat": 28.6300,
             "lon": 77.2100,
-            "tags": {"amenity": "hospital", "name": "City General Hospital", "emergency": "yes"},
+            "tags": {
+                "amenity": "hospital",
+                "name": "City General Hospital",
+                "emergency": "yes",
+                "phone": "+91-11-55550000",
+                "emergency:phone": "+91-11-55550001",
+                "reception:phone": "+91-11-55550002",
+                "emergency:doctor:phone": "+91-11-55550003",
+            },
         },
         {
             "type": "way",
@@ -64,6 +78,12 @@ def test_parse_overpass_elements_dedup_and_sort():
     assert places[1]["name"] == "CareFirst Clinic"
     assert places[2]["name"] == "City General Hospital"
     assert places[2]["emergency"] == "yes"
+    assert places[2]["phone"] == "+91-11-55550000"
+    assert places[2]["emergency_phone"] == "+91-11-55550001"
+    assert places[2]["receptionist_phone"] == "+91-11-55550002"
+    assert places[2]["emergency_doctor_phone"] == "+91-11-55550003"
+    assert places[2]["contact_source"] == "OpenStreetMap"
+    assert places[1]["emergency_phone"] == ""
     assert "openstreetmap.org/directions" in places[0]["directions_url"]
 
 
@@ -77,6 +97,13 @@ def test_parse_geoapify_features_normalizes_medical_places():
                 "lon": 77.2092,
                 "formatted": "City General Hospital, Main Road",
                 "categories": ["healthcare.hospital"],
+                "contact": {"phone": "+1-555-0100"},
+                "datasource": {
+                    "raw": {
+                        "emergency:phone": "+1-555-0101",
+                        "reception:phone": "+1-555-0102",
+                    }
+                },
             }
         },
         {
@@ -101,3 +128,17 @@ def test_parse_geoapify_features_normalizes_medical_places():
     assert [place["name"] for place in places] == ["CareFirst Clinic", "City General Hospital"]
     assert places[0]["category"] == "clinic"
     assert places[1]["category"] == "hospital"
+    assert places[1]["phone"] == "+1-555-0100"
+    assert places[1]["emergency_phone"] == "+1-555-0101"
+    assert places[1]["receptionist_phone"] == "+1-555-0102"
+    assert places[1]["emergency_doctor_phone"] == ""
+    assert places[1]["contact_source"] == "Geoapify"
+
+
+def test_geoapify_requests_require_server_key(monkeypatch):
+    monkeypatch.setattr("app.services.locations_service.GEOAPIFY_API_KEY", "")
+
+    with pytest.raises(RuntimeError, match="Geoapify API key is not configured"):
+        asyncio.run(geocode_address("Central clinic"))
+    with pytest.raises(RuntimeError, match="Geoapify API key is not configured"):
+        asyncio.run(find_nearby_places(28.6, 77.2))
