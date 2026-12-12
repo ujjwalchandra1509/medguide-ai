@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from app.models import SettingsTestRequest, SettingsUpdateRequest
 from app.providers.factory import get_provider_by_name
 from app.dependencies import get_user_database
-from app.config import FEATHERLESS_API_KEY, GNANI_API_KEY, PRUNE_API_KEY
+from app.config import DEFAULT_OPENAI_MODEL, ENV_OPENAI_API_KEY, GNANI_API_KEY
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -24,22 +24,22 @@ def _mask_key(key: str) -> str:
 
 def _format_settings_response(raw: dict[str, str]) -> dict:
     gemini_key = raw.get("gemini_api_key", "")
-    openai_key = raw.get("openai_api_key", "")
+    openai_key = ENV_OPENAI_API_KEY or raw.get("openai_api_key", "")
     return {
-        "ai_provider": raw.get("ai_provider", "auto"),
+        "ai_provider": "openai",
         "gemini_model": raw.get("gemini_model", "gemini-2.5-flash"),
-        "openai_model": raw.get("openai_model", "gpt-4o-mini"),
+        "openai_model": DEFAULT_OPENAI_MODEL,
         "preferred_language": raw.get("preferred_language", "auto"),
         "gemini_configured": bool(gemini_key.strip()),
         "openai_configured": bool(openai_key.strip()),
         "gemini_key_masked": _mask_key(gemini_key),
         "openai_key_masked": _mask_key(openai_key),
         "ephemeral_storage": False,
-        "prune_configured": bool(PRUNE_API_KEY),
-        "featherless_configured": bool(FEATHERLESS_API_KEY),
+        "prune_configured": False,
+        "featherless_configured": False,
         "gnani_token_present": bool(GNANI_API_KEY),
         "gnani_configured": bool(GNANI_API_KEY),
-        "available_providers": ["auto", "gemini", "openai"] + (["prune"] if PRUNE_API_KEY else []) + (["featherless"] if FEATHERLESS_API_KEY else []),
+        "available_providers": ["openai"],
     }
 
 

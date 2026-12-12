@@ -287,11 +287,11 @@ async function loadSettings() {
   const s = await apiFetch("/api/settings");
   state.settings = { ...s };
   const selector = $("ai-provider-select");
-  const available = new Set(s.available_providers || ["auto", "gemini", "openai"]);
+  const available = new Set(s.available_providers || ["openai"]);
   [...selector.options].forEach((option) => { option.hidden = !available.has(option.value); });
   selector.value = available.has(s.ai_provider) ? s.ai_provider : "auto";
-  $("sponsor-prune-status").textContent = s.prune_configured ? "Prune Gateway configured · selectable in AI route" : "Set PRUNE_API_KEY on the server to enable the medical prompt security gateway";
-  $("sponsor-featherless-status").textContent = s.featherless_configured ? "Featherless configured · open model route selectable in AI route" : "Set FEATHERLESS_API_KEY on the server to enable open-source model inference";
+  $("sponsor-prune-status").textContent = "AI requests use the server-configured OpenRouter Meta Llama model";
+  $("sponsor-featherless-status").textContent = "AI requests use the server-configured OpenRouter Meta Llama model";
   $("sponsor-gnani-status").textContent = s.gnani_configured ? "GNANI credentials and REST endpoints configured" : s.gnani_token_present ? "GNANI token saved; access key, certificate, and approved upload/status endpoints still needed" : "GNANI token, access key, certificate, and approved endpoints needed";
   const cyberwaveStatus = $("sponsor-cyberwave-status");
   cyberwaveStatus.textContent = "Checking Cyberwave workspace API…";

@@ -10,7 +10,7 @@ MedGuide AI is a multilingual prescription and health information assistant buil
 - Save account-scoped profiles, prescriptions, records, symptoms, and chat history in Supabase.
 - Accept multilingual voice input, with GNANI Prisma v3 transcription when configured, and read responses aloud in the browser.
 - Find nearby care using OpenStreetMap by default, or optional Geoapify.
-- Use Gemini, OpenRouter, Prune Gateway, or Featherless for AI responses.
+- Use OpenRouter's free Meta Llama model for chat, symptom assessments, prescription parsing, and AI-generated nearby-care response text.
 - Simulate due-dose alerts in a Cyberwave-inspired pillbox. The current simulation does not control a physical dispenser; the Cyberwave workspace API connection status is shown in the sponsor board.
 
 ## Setup and run
@@ -36,7 +36,7 @@ You need Python 3.10 or later.
 
 ## Provider and sponsor configuration
 
-- `AI_PROVIDER=auto` prefers Prune, then Featherless, then Gemini when the relevant server key is configured. OpenRouter (`AI_PROVIDER=openai`) remains selectable through Settings.
+- Set `OPENROUTER_API_KEY` on the server. All AI features use `meta-llama/llama-3.2-11b-vision-instruct:free` by default; override with `OPENROUTER_MODEL` if needed. The key stays server-side.
 - Set `PRUNE_API_KEY` to enable Prune Gateway for text generation. Requests include a MedGuide feature identifier and signed-in customer ID.
 - Set `FEATHERLESS_API_KEY` to enable the default Qwen model through Featherless.
 - Set `GNANI_API_KEY` to enable Prisma v3 speech-to-text. MedGuide uses automatic Indic language detection at `https://api.vachana.ai/stt/v3`. GNANI supports up to 30 seconds of WAV, MP3, OGG, FLAC, AAC, or M4A audio; the browser prefers OGG where supported.

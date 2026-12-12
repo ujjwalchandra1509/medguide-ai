@@ -1,4 +1,4 @@
-"""OpenAI (ChatGPT) REST API provider (ready when user switches from Gemini)."""
+"""OpenRouter OpenAI-compatible API provider for the configured Meta Llama model."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from pypdf import PdfReader
 from app.providers.base import LLMProvider, ProviderError, clean_mime_type
 
 OPENAI_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENAI_TRANSCRIBE_URL = "https://api.openai.com/v1/audio/transcriptions"
 
 
 class OpenAIProvider(LLMProvider):
@@ -20,9 +19,9 @@ class OpenAIProvider(LLMProvider):
 
     name = "openai"
 
-    def __init__(self, api_key: str, model: str = "openrouter/free", base_url: str = OPENAI_CHAT_URL, provider_name: str = "openai", extra_headers: dict[str, str] | None = None) -> None:
+    def __init__(self, api_key: str, model: str = "meta-llama/llama-3.2-11b-vision-instruct:free", base_url: str = OPENAI_CHAT_URL, provider_name: str = "openai", extra_headers: dict[str, str] | None = None) -> None:
         self.api_key = api_key.strip()
-        self.model = model.strip() or "openrouter/free"
+        self.model = model.strip() or "meta-llama/llama-3.2-11b-vision-instruct:free"
         self.base_url = base_url.rstrip("/")
         self.name = provider_name
         self.extra_headers = extra_headers or {}
@@ -30,7 +29,7 @@ class OpenAIProvider(LLMProvider):
     def _ensure_key(self) -> None:
         if not self.api_key:
             raise ProviderError(
-                "OpenRouter API key is not configured. Set OPENAI_API_KEY in the server .env file and restart the app.",
+                "OpenRouter API key is not configured. Set OPENROUTER_API_KEY in the server .env file and restart the app.",
                 status_code=400,
             )
 
@@ -113,8 +112,7 @@ class OpenAIProvider(LLMProvider):
             extracted = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
             if not extracted:
                 raise ProviderError(
-                    "This PDF appears to be a scanned image with no selectable text. "
-                    "Please upload an image (PNG/JPG) or switch to Gemini for native PDF vision.",
+                    "This PDF appears to be a scanned image with no selectable text. Please upload a clear PNG or JPG image of the prescription.",
                     status_code=400,
                 )
             return await self.generate_text(

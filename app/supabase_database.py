@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from app.auth import UserContext
-from app.config import DEFAULT_AI_PROVIDER, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
+from app.config import DEFAULT_AI_PROVIDER, DEFAULT_OPENAI_MODEL, ENV_OPENAI_API_KEY, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
 from app.database import _now_iso
 
 
@@ -63,9 +63,11 @@ class SupabaseDatabase:
         settings = {r["key"]: r["value"] for r in rows}
         settings.setdefault("gemini_api_key", "")
         settings.setdefault("openai_api_key", "")
+        if ENV_OPENAI_API_KEY:
+            settings["openai_api_key"] = ENV_OPENAI_API_KEY
         settings.setdefault("ai_provider", DEFAULT_AI_PROVIDER)
         settings.setdefault("gemini_model", "gemini-2.5-flash")
-        settings.setdefault("openai_model", "gpt-4o-mini")
+        settings.setdefault("openai_model", DEFAULT_OPENAI_MODEL)
         settings.setdefault("preferred_language", "auto")
         return settings
 

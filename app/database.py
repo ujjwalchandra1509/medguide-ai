@@ -163,7 +163,7 @@ class Database:
 
         now = _now_iso()
         defaults = {
-            "ai_provider": DEFAULT_AI_PROVIDER if DEFAULT_AI_PROVIDER in ("gemini", "openai") else "gemini",
+            "ai_provider": DEFAULT_AI_PROVIDER if DEFAULT_AI_PROVIDER in ("gemini", "openai") else "openai",
             "gemini_api_key": ENV_GEMINI_API_KEY,
             "gemini_model": DEFAULT_GEMINI_MODEL,
             "openai_api_key": ENV_OPENAI_API_KEY,
@@ -197,6 +197,7 @@ class Database:
             settings["gemini_api_key"] = ENV_GEMINI_API_KEY
         if ENV_OPENAI_API_KEY:
             settings["openai_api_key"] = ENV_OPENAI_API_KEY
+        settings["openai_model"] = DEFAULT_OPENAI_MODEL
         return settings
 
     def update_settings(self, updates: dict[str, str]) -> dict[str, str]:
