@@ -27,7 +27,7 @@ def get_provider_by_name(
         return GeminiProvider(api_key=key, model=mdl)
 
     if name == "openai":
-        key = api_key if api_key is not None else (settings.get("openai_api_key", "") or ENV_OPENAI_API_KEY)
+        key = api_key if api_key is not None else settings.get("openai_api_key", "")
         mdl = model or settings.get("openai_model") or DEFAULT_OPENAI_MODEL
         return OpenAIProvider(api_key=key, model=mdl)
 

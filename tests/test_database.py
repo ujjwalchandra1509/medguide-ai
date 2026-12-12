@@ -26,6 +26,17 @@ def test_settings_default_gemini_and_switch(tmp_path):
     assert updated["openai_api_key"] == "sk-test-12345678"
 
 
+def test_openai_environment_key_overrides_saved_key(tmp_path, monkeypatch):
+    import app.database as database_module
+
+    db = Database(tmp_path / "test.db")
+    db.init_db()
+    db.update_settings({"openai_api_key": "stale-saved-key"})
+    monkeypatch.setattr(database_module, "ENV_OPENAI_API_KEY", "fresh-server-key")
+
+    assert db.get_settings()["openai_api_key"] == "fresh-server-key"
+
+
 def test_prescription_schedule_and_dose_logging(tmp_path):
     db = Database(tmp_path / "test.db")
     db.init_db()

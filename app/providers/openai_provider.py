@@ -27,7 +27,7 @@ class OpenAIProvider(LLMProvider):
     def _ensure_key(self) -> None:
         if not self.api_key:
             raise ProviderError(
-                "OpenAI (ChatGPT) API key is not configured. Please add your OpenAI API key in Settings.",
+                "OpenRouter API key is not configured. Set OPENAI_API_KEY in the server .env file and restart the app.",
                 status_code=400,
             )
 

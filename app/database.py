@@ -192,10 +192,10 @@ class Database:
         with self.connect() as conn:
             rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
         settings = {r["key"]: r["value"] for r in rows}
-        # Fallback to env vars if DB value is empty
+        # Server environment keys take precedence over keys saved in the local database.
         if not settings.get("gemini_api_key") and ENV_GEMINI_API_KEY:
             settings["gemini_api_key"] = ENV_GEMINI_API_KEY
-        if not settings.get("openai_api_key") and ENV_OPENAI_API_KEY:
+        if ENV_OPENAI_API_KEY:
             settings["openai_api_key"] = ENV_OPENAI_API_KEY
         return settings
 

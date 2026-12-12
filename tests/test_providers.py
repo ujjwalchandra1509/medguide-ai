@@ -42,3 +42,12 @@ def test_missing_api_key_raises_provider_error():
     with pytest.raises(ProviderError) as exc:
         asyncio.run(g.generate_text("hello"))
     assert "Gemini API key is not configured" in exc.value.message
+
+
+def test_missing_openrouter_key_explains_server_configuration():
+    provider = OpenAIProvider(api_key="")
+    with pytest.raises(ProviderError) as exc:
+        asyncio.run(provider.generate_text("hello"))
+    assert "OpenRouter API key is not configured" in exc.value.message
+    assert "OPENAI_API_KEY" in exc.value.message
+    assert "server .env" in exc.value.message

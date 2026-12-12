@@ -2,7 +2,7 @@
 
 MedGuide AI is a web app that helps people keep track of prescriptions and health information. It can turn a prescription into a medicine schedule, organize health records, offer AI-assisted information about symptoms, and find nearby clinics, hospitals, or pharmacies.
 
-The app runs locally and saves its records in a SQLite database on your computer. It uses FastAPI for the server and a simple browser interface. AI guidance is available through Google Gemini or an OpenAI-compatible provider, which you can configure in the app's Settings.
+The app runs locally and saves its records in a SQLite database on your computer. It uses FastAPI for the server and a simple browser interface. AI guidance is available through Google Gemini or the OpenRouter-compatible provider.
 
 ## What it can do
 
@@ -40,7 +40,7 @@ You need Python 3.10 or later.
 
 4. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
-To use AI features, open **Settings** in the app and choose a provider and add its API key. You can also configure keys in a local `.env` file using `.env.example` as a guide.
+To use the OpenRouter provider, set `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in the server `.env` file using `.env.example` as a guide, then restart the app. A server environment key takes precedence over any older key saved in the local database. Never commit API keys.
 
 An optional `OPENFDA_API_KEY` may be configured in the server's `.env` file. It is never sent to the browser. Label lookup can use [openFDA's public Drug Label API](https://open.fda.gov/apis/drug/label/) without a key, subject to its rate limits. The app displays FDA interaction-section text only when an exact medication-name match is found; it does not infer a pairwise interaction or treat missing label information as evidence of safety. Dose notifications require browser permission and work only while the app is open.
 
