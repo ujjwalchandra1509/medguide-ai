@@ -19,9 +19,9 @@ class OpenAIProvider(LLMProvider):
 
     name = "openai"
 
-    def __init__(self, api_key: str, model: str = "meta-llama/llama-3.2-11b-vision-instruct", base_url: str = OPENAI_CHAT_URL, provider_name: str = "openai", extra_headers: dict[str, str] | None = None) -> None:
+    def __init__(self, api_key: str, model: str = "meta-llama/llama-3.1-8b-instruct", base_url: str = OPENAI_CHAT_URL, provider_name: str = "openai", extra_headers: dict[str, str] | None = None) -> None:
         self.api_key = api_key.strip()
-        self.model = model.strip() or "meta-llama/llama-3.2-11b-vision-instruct"
+        self.model = model.strip() or "meta-llama/llama-3.1-8b-instruct"
         self.base_url = base_url.rstrip("/")
         self.name = provider_name
         self.extra_headers = extra_headers or {}
