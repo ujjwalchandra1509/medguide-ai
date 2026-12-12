@@ -13,15 +13,6 @@ from app.config import DEFAULT_OPENAI_MODEL, ENV_OPENAI_API_KEY, GNANI_API_KEY
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
-def _mask_key(key: str) -> str:
-    k = (key or "").strip()
-    if not k:
-        return ""
-    if len(k) <= 8:
-        return "*" * len(k)
-    return f"{k[:4]}...{k[-4:]}"
-
-
 def _format_settings_response(raw: dict[str, str]) -> dict:
     gemini_key = raw.get("gemini_api_key", "")
     openai_key = ENV_OPENAI_API_KEY or raw.get("openai_api_key", "")
@@ -32,8 +23,6 @@ def _format_settings_response(raw: dict[str, str]) -> dict:
         "preferred_language": raw.get("preferred_language", "auto"),
         "gemini_configured": bool(gemini_key.strip()),
         "openai_configured": bool(openai_key.strip()),
-        "gemini_key_masked": _mask_key(gemini_key),
-        "openai_key_masked": _mask_key(openai_key),
         "ephemeral_storage": False,
         "prune_configured": False,
         "featherless_configured": False,

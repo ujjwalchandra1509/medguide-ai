@@ -23,6 +23,7 @@ DEFAULT_OPENAI_MODEL = os.getenv("OPENROUTER_MODEL", os.getenv("OPENAI_MODEL", "
 ENV_GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 ENV_OPENAI_API_KEY = os.getenv("OPENROUTER_API_KEY", os.getenv("OPENAI_API_KEY", "")).strip()
 GEOAPIFY_API_KEY = os.getenv("GEOAPIFY_API_KEY", "").strip()
+TOMTOM_API_KEY = os.getenv("TOMTOM_API_KEY", "").strip()
 OPENFDA_API_KEY = os.getenv("OPENFDA_API_KEY", "").strip()
 SUPABASE_URL = os.getenv("SUPABASE_URL", "https://uxcmvtojikcfcjxyoxnn.supabase.co").rstrip("/")
 SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_8W-ri0lH7ZNx3xPdI9J3WQ_HLuXK8kN").strip()

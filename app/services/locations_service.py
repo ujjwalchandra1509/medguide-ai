@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
-from app.config import GEOAPIFY_API_KEY
+from app.config import GEOAPIFY_API_KEY, TOMTOM_API_KEY
 
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -17,6 +18,7 @@ OVERPASS_ENDPOINTS = [
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 GEOAPIFY_SEARCH_URL = "https://api.geoapify.com/v1/geocode/search"
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
+TOMTOM_SEARCH_URL = "https://api.tomtom.com/search/2"
 USER_AGENT = "MedGuideAI/1.0 (local medical assistant)"
 
 # Simple TTL cache: {(provider, round_lat, round_lon, radius, cats): (timestamp, places)}
@@ -244,11 +246,26 @@ async def geocode_address(
     query: str,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[dict[str, Any]]:
-    """Convert an address into coordinates using Geoapify or keyless Nominatim."""
+    """Convert an address into coordinates using TomTom, Geoapify, or Nominatim."""
     if not query.strip():
         return []
     try:
         async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
+            if TOMTOM_API_KEY:
+                resp = await client.get(
+                    f"{TOMTOM_SEARCH_URL}/geocode/{quote(query.strip(), safe='')}.json",
+                    params={"key": TOMTOM_API_KEY, "limit": 5},
+                )
+                resp.raise_for_status()
+                return [
+                    {
+                        "display_name": result.get("address", {}).get("freeformAddress", ""),
+                        "latitude": float(result["position"]["lat"]),
+                        "longitude": float(result["position"]["lon"]),
+                    }
+                    for result in resp.json().get("results", [])
+                ]
+
             if GEOAPIFY_API_KEY:
                 resp = await client.get(
                     GEOAPIFY_SEARCH_URL,
@@ -281,7 +298,7 @@ async def geocode_address(
                 for result in results
             ]
     except (httpx.HTTPError, ValueError, KeyError) as exc:
-        provider = "Geoapify" if GEOAPIFY_API_KEY else "OpenStreetMap Nominatim"
+        provider = "TomTom" if TOMTOM_API_KEY else "Geoapify" if GEOAPIFY_API_KEY else "OpenStreetMap Nominatim"
         raise RuntimeError(f"Could not geocode address with {provider}") from exc
 
 
@@ -293,11 +310,11 @@ async def find_nearby_places(
     limit: int = 30,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Query Geoapify or keyless OpenStreetMap Overpass for nearby medical places."""
+    """Query TomTom, Geoapify, or OpenStreetMap Overpass for nearby medical places."""
     clean_cats = tuple(sorted({c for c in categories if c in ("hospital", "clinic", "pharmacy")}))
     if not clean_cats:
         clean_cats = ("clinic", "hospital", "pharmacy")
-    provider = "geoapify" if GEOAPIFY_API_KEY else "openstreetmap"
+    provider = "tomtom" if TOMTOM_API_KEY else "geoapify" if GEOAPIFY_API_KEY else "openstreetmap"
 
     cache_key = (provider, round(latitude, 3), round(longitude, 3), int(radius_meters), clean_cats)
     now = time.time()
@@ -312,7 +329,60 @@ async def find_nearby_places(
         }
 
     async with httpx.AsyncClient(timeout=22.0, transport=transport) as client:
-        if GEOAPIFY_API_KEY:
+        if TOMTOM_API_KEY:
+            places = []
+            try:
+                for category in clean_cats:
+                    resp = await client.get(
+                        f"{TOMTOM_SEARCH_URL}/poiSearch/{category}.json",
+                        params={
+                            "key": TOMTOM_API_KEY,
+                            "lat": latitude,
+                            "lon": longitude,
+                            "radius": radius_meters,
+                            "limit": limit,
+                        },
+                    )
+                    resp.raise_for_status()
+                    for result in resp.json().get("results", []):
+                        position = result.get("position") or {}
+                        if position.get("lat") is None or position.get("lon") is None:
+                            continue
+                        poi = result.get("poi") or {}
+                        address = result.get("address") or {}
+                        lat, lon = float(position["lat"]), float(position["lon"])
+                        distance_km = haversine_km(latitude, longitude, lat, lon)
+                        places.append(
+                            {
+                                "osm_id": f"tomtom/{result.get('id', '')}",
+                                "name": poi.get("name") or category.title(),
+                                "category": category,
+                                "latitude": lat,
+                                "longitude": lon,
+                                "distance_km": round(distance_km, 2),
+                                "distance_meters": int(round(distance_km * 1000)),
+                                "address": address.get("freeformAddress", ""),
+                                "phone": poi.get("phone", ""),
+                                "emergency_phone": "",
+                                "receptionist_phone": "",
+                                "emergency_doctor_phone": "",
+                                "contact_source": "TomTom",
+                                "opening_hours": "",
+                                "emergency": "",
+                                "directions_url": (
+                                    f"https://www.openstreetmap.org/directions?engine=fossgis_osrm_car"
+                                    f"&route={latitude}%2C{longitude}%3B{lat}%2C{lon}"
+                                ),
+                            }
+                        )
+            except (httpx.HTTPError, ValueError) as exc:
+                raise RuntimeError("Could not reach TomTom Search API") from exc
+            unique_places = {
+                (place["name"].lower(), round(place["latitude"], 4), round(place["longitude"], 4)): place
+                for place in places
+            }
+            places = sorted(unique_places.values(), key=lambda place: place["distance_meters"])
+        elif GEOAPIFY_API_KEY:
             category_map = {
                 "hospital": "healthcare.hospital",
                 "clinic": "healthcare.clinic_or_praxis",

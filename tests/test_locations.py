@@ -206,3 +206,53 @@ def test_nearby_search_uses_overpass_without_geoapify_key(monkeypatch):
     assert results["source"] == "openstreetmap"
     assert results["places"][0]["name"] == "Central Hospital"
     assert results["places"][0]["emergency_phone"] == "+1-555-0110"
+
+
+def test_tomtom_is_used_for_nearby_search_and_geocoding(monkeypatch):
+    def handler(request):
+        assert request.url.params["key"] == "tomtom-test-key"
+        if "/geocode/" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "address": {"freeformAddress": "Central Clinic, Example City"},
+                            "position": {"lat": 28.61, "lon": 77.20},
+                        }
+                    ]
+                },
+            )
+        assert request.url.path.endswith("/poiSearch/hospital.json")
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "id": "hospital-1",
+                        "poi": {"name": "Central Hospital", "phone": "+1-555-0110"},
+                        "address": {"freeformAddress": "Main Road"},
+                        "position": {"lat": 28.61, "lon": 77.20},
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.locations_service.TOMTOM_API_KEY", "tomtom-test-key")
+    monkeypatch.setattr("app.services.locations_service.GEOAPIFY_API_KEY", "")
+    monkeypatch.setattr("app.services.locations_service._NEARBY_CACHE", {})
+    transport = httpx.MockTransport(handler)
+    geocoded = asyncio.run(geocode_address("Central clinic", transport=transport))
+    nearby = asyncio.run(
+        find_nearby_places(
+            28.6,
+            77.2,
+            categories=("hospital",),
+            transport=transport,
+        )
+    )
+
+    assert geocoded[0]["display_name"] == "Central Clinic, Example City"
+    assert nearby["source"] == "tomtom"
+    assert nearby["places"][0]["name"] == "Central Hospital"
+    assert nearby["places"][0]["contact_source"] == "TomTom"
