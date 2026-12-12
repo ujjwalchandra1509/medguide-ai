@@ -290,17 +290,6 @@ async function loadSettings() {
   const available = new Set(s.available_providers || ["openai"]);
   [...selector.options].forEach((option) => { option.hidden = !available.has(option.value); });
   selector.value = available.has(s.ai_provider) ? s.ai_provider : "auto";
-  $("sponsor-prune-status").textContent = "AI requests use the server-configured OpenRouter Meta Llama model";
-  $("sponsor-featherless-status").textContent = "AI requests use the server-configured OpenRouter Meta Llama model";
-  $("sponsor-gnani-status").textContent = s.gnani_configured ? "GNANI credentials and REST endpoints configured" : s.gnani_token_present ? "GNANI token saved; access key, certificate, and approved upload/status endpoints still needed" : "GNANI token, access key, certificate, and approved endpoints needed";
-  const cyberwaveStatus = $("sponsor-cyberwave-status");
-  cyberwaveStatus.textContent = "Checking Cyberwave workspace API…";
-  apiFetch("/api/cyberwave/status")
-    .then((result) => {
-      cyberwaveStatus.textContent = result.message;
-      if (result.assets_count !== undefined) cyberwaveStatus.textContent += ` ${result.assets_count} assets available.`;
-    })
-    .catch(() => { cyberwaveStatus.textContent = "Cyberwave API status unavailable."; });
   if (!selector.dataset.bound) {
     selector.dataset.bound = "true";
     selector.addEventListener("change", async () => {
