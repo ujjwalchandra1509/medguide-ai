@@ -18,7 +18,7 @@ DB_PATH = Path(os.getenv("MEDAGENT_DB_PATH", DATA_DIR / "medagent.db"))
 
 DEFAULT_AI_PROVIDER = os.getenv("AI_PROVIDER", "openai").strip().lower() or "openai"
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite"
-DEFAULT_OPENAI_MODEL = os.getenv("OPENROUTER_MODEL", os.getenv("OPENAI_MODEL", "meta-llama/llama-3.2-11b-vision-instruct:free")).strip() or "meta-llama/llama-3.2-11b-vision-instruct:free"
+DEFAULT_OPENAI_MODEL = os.getenv("OPENROUTER_MODEL", os.getenv("OPENAI_MODEL", "meta-llama/llama-3.2-11b-vision-instruct")).strip() or "meta-llama/llama-3.2-11b-vision-instruct"
 
 ENV_GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 ENV_OPENAI_API_KEY = os.getenv("OPENROUTER_API_KEY", os.getenv("OPENAI_API_KEY", "")).strip()
