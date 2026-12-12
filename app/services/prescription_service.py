@@ -242,8 +242,10 @@ def build_schedule_for_date(
                 hh, mm = map(int, norm_time.split(":"))
                 slot_minutes = hh * 60 + mm
                 diff = now_minutes - slot_minutes
-                if -20 <= diff <= 60:
+                if 0 <= diff <= 60:
                     status = "due_now"
+                elif diff < 0:
+                    status = "upcoming"
                 elif diff > 60:
                     status = "missed"
                 else:
