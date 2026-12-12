@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
+import httpx
 
 from app.services.locations_service import (
     find_nearby_places,
@@ -135,10 +135,74 @@ def test_parse_geoapify_features_normalizes_medical_places():
     assert places[1]["contact_source"] == "Geoapify"
 
 
-def test_geoapify_requests_require_server_key(monkeypatch):
-    monkeypatch.setattr("app.services.locations_service.GEOAPIFY_API_KEY", "")
+def test_geocode_uses_nominatim_without_geoapify_key(monkeypatch):
+    def handler(request):
+        assert request.url.host == "nominatim.openstreetmap.org"
+        assert request.headers["User-Agent"].startswith("MedGuideAI/")
+        assert request.url.params["q"] == "Central clinic"
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "display_name": "Central Clinic, Example City",
+                    "lat": "28.61",
+                    "lon": "77.20",
+                }
+            ],
+        )
 
-    with pytest.raises(RuntimeError, match="Geoapify API key is not configured"):
-        asyncio.run(geocode_address("Central clinic"))
-    with pytest.raises(RuntimeError, match="Geoapify API key is not configured"):
-        asyncio.run(find_nearby_places(28.6, 77.2))
+    monkeypatch.setattr("app.services.locations_service.GEOAPIFY_API_KEY", "")
+    results = asyncio.run(
+        geocode_address(
+            "Central clinic",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+    assert results == [
+        {
+            "display_name": "Central Clinic, Example City",
+            "latitude": 28.61,
+            "longitude": 77.2,
+        }
+    ]
+
+
+def test_nearby_search_uses_overpass_without_geoapify_key(monkeypatch):
+    def handler(request):
+        assert request.method == "POST"
+        assert request.url.host == "overpass-api.de"
+        assert request.headers["User-Agent"].startswith("MedGuideAI/")
+        return httpx.Response(
+            200,
+            json={
+                "elements": [
+                    {
+                        "type": "node",
+                        "id": 42,
+                        "lat": 28.61,
+                        "lon": 77.20,
+                        "tags": {
+                            "amenity": "hospital",
+                            "name": "Central Hospital",
+                            "emergency:phone": "+1-555-0110",
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr("app.services.locations_service.GEOAPIFY_API_KEY", "")
+    monkeypatch.setattr("app.services.locations_service._NEARBY_CACHE", {})
+    results = asyncio.run(
+        find_nearby_places(
+            28.6,
+            77.2,
+            categories=("hospital",),
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+    assert results["source"] == "openstreetmap"
+    assert results["places"][0]["name"] == "Central Hospital"
+    assert results["places"][0]["emergency_phone"] == "+1-555-0110"

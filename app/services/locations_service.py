@@ -14,12 +14,13 @@ OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
+NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 GEOAPIFY_SEARCH_URL = "https://api.geoapify.com/v1/geocode/search"
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
 USER_AGENT = "MedGuideAI/1.0 (local medical assistant)"
 
-# Simple TTL cache: {(round_lat, round_lon, radius, cats_tuple): (timestamp, places)}
-_NEARBY_CACHE: dict[tuple[float, float, int, tuple[str, ...]], tuple[float, list[dict[str, Any]]]] = {}
+# Simple TTL cache: {(provider, round_lat, round_lon, radius, cats): (timestamp, places)}
+_NEARBY_CACHE: dict[tuple[str, float, float, int, tuple[str, ...]], tuple[float, list[dict[str, Any]]]] = {}
 CACHE_TTL_SECONDS = 300
 
 
@@ -239,25 +240,49 @@ def parse_geoapify_features(
     return places
 
 
-async def geocode_address(query: str) -> list[dict[str, Any]]:
-    """Convert an address, city, or neighborhood into lat/lon candidates via Geoapify."""
+async def geocode_address(
+    query: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict[str, Any]]:
+    """Convert an address into coordinates using Geoapify or keyless Nominatim."""
     if not query.strip():
         return []
-    if not GEOAPIFY_API_KEY:
-        raise RuntimeError("Geoapify API key is not configured on the server.")
-    params = {"text": query.strip(), "apiKey": GEOAPIFY_API_KEY, "limit": 5}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(GEOAPIFY_SEARCH_URL, params=params)
-        resp.raise_for_status()
-        features = resp.json().get("features", [])
-    return [
-        {
-            "display_name": feature.get("properties", {}).get("formatted", ""),
-            "latitude": float(feature["properties"]["lat"]),
-            "longitude": float(feature["properties"]["lon"]),
-        }
-        for feature in features
-    ]
+    try:
+        async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
+            if GEOAPIFY_API_KEY:
+                resp = await client.get(
+                    GEOAPIFY_SEARCH_URL,
+                    params={"text": query.strip(), "apiKey": GEOAPIFY_API_KEY, "limit": 5},
+                )
+                resp.raise_for_status()
+                features = resp.json().get("features", [])
+                return [
+                    {
+                        "display_name": feature.get("properties", {}).get("formatted", ""),
+                        "latitude": float(feature["properties"]["lat"]),
+                        "longitude": float(feature["properties"]["lon"]),
+                    }
+                    for feature in features
+                ]
+
+            resp = await client.get(
+                NOMINATIM_SEARCH_URL,
+                params={"q": query.strip(), "format": "jsonv2", "limit": 5},
+                headers={"User-Agent": USER_AGENT},
+            )
+            resp.raise_for_status()
+            results = resp.json()
+            return [
+                {
+                    "display_name": result.get("display_name", ""),
+                    "latitude": float(result["lat"]),
+                    "longitude": float(result["lon"]),
+                }
+                for result in results
+            ]
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        provider = "Geoapify" if GEOAPIFY_API_KEY else "OpenStreetMap Nominatim"
+        raise RuntimeError(f"Could not geocode address with {provider}") from exc
 
 
 async def find_nearby_places(
@@ -266,15 +291,15 @@ async def find_nearby_places(
     radius_meters: int = 4000,
     categories: tuple[str, ...] = ("hospital", "clinic", "pharmacy"),
     limit: int = 30,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Query Geoapify Places API for nearby hospitals, clinics, and medicine stores."""
+    """Query Geoapify or keyless OpenStreetMap Overpass for nearby medical places."""
     clean_cats = tuple(sorted({c for c in categories if c in ("hospital", "clinic", "pharmacy")}))
     if not clean_cats:
         clean_cats = ("clinic", "hospital", "pharmacy")
-    if not GEOAPIFY_API_KEY:
-        raise RuntimeError("Geoapify API key is not configured on the server.")
+    provider = "geoapify" if GEOAPIFY_API_KEY else "openstreetmap"
 
-    cache_key = (round(latitude, 3), round(longitude, 3), int(radius_meters), clean_cats)
+    cache_key = (provider, round(latitude, 3), round(longitude, 3), int(radius_meters), clean_cats)
     now = time.time()
     cached = _NEARBY_CACHE.get(cache_key)
     if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
@@ -283,34 +308,50 @@ async def find_nearby_places(
             "longitude": longitude,
             "radius_meters": radius_meters,
             "places": cached[1][:limit],
-            "source": "geoapify_cache",
+            "source": f"{provider}_cache",
         }
 
-    category_map = {
-        "hospital": "healthcare.hospital",
-        "clinic": "healthcare.clinic_or_praxis",
-        "pharmacy": "healthcare.pharmacy",
+    async with httpx.AsyncClient(timeout=22.0, transport=transport) as client:
+        if GEOAPIFY_API_KEY:
+            category_map = {
+                "hospital": "healthcare.hospital",
+                "clinic": "healthcare.clinic_or_praxis",
+                "pharmacy": "healthcare.pharmacy",
+            }
+            params = {
+                "categories": ",".join(category_map[c] for c in clean_cats),
+                "filter": f"circle:{longitude},{latitude},{radius_meters}",
+                "bias": f"proximity:{longitude},{latitude}",
+                "limit": limit,
+                "apiKey": GEOAPIFY_API_KEY,
+            }
+            try:
+                resp = await client.get(GEOAPIFY_PLACES_URL, params=params)
+                resp.raise_for_status()
+                features = resp.json().get("features", [])
+                places = parse_geoapify_features(features, latitude, longitude, clean_cats)
+            except (httpx.HTTPError, ValueError) as exc:
+                raise RuntimeError("Could not reach Geoapify Places API") from exc
+        else:
+            query = _build_overpass_query(latitude, longitude, radius_meters, clean_cats)
+            last_error: Exception | None = None
+            for endpoint in OVERPASS_ENDPOINTS:
+                try:
+                    resp = await client.post(endpoint, data={"data": query}, headers={"User-Agent": USER_AGENT})
+                    resp.raise_for_status()
+                    elements = resp.json().get("elements", [])
+                    places = parse_overpass_elements(elements, latitude, longitude, clean_cats)
+                    break
+                except (httpx.HTTPError, ValueError) as exc:
+                    last_error = exc
+            else:
+                raise RuntimeError("Could not reach any OpenStreetMap Overpass service") from last_error
+
+    _NEARBY_CACHE[cache_key] = (now, places)
+    return {
+        "latitude": latitude,
+        "longitude": longitude,
+        "radius_meters": radius_meters,
+        "places": places[:limit],
+        "source": provider,
     }
-    params = {
-        "categories": ",".join(category_map[c] for c in clean_cats),
-        "filter": f"circle:{longitude},{latitude},{radius_meters}",
-        "bias": f"proximity:{longitude},{latitude}",
-        "limit": limit,
-        "apiKey": GEOAPIFY_API_KEY,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=22.0) as client:
-            resp = await client.get(GEOAPIFY_PLACES_URL, params=params)
-            resp.raise_for_status()
-            features = resp.json().get("features", [])
-        places = parse_geoapify_features(features, latitude, longitude, clean_cats)
-        _NEARBY_CACHE[cache_key] = (now, places)
-        return {
-            "latitude": latitude,
-            "longitude": longitude,
-            "radius_meters": radius_meters,
-            "places": places[:limit],
-            "source": "geoapify",
-        }
-    except Exception as exc:
-        raise RuntimeError("Could not reach Geoapify Places API") from exc

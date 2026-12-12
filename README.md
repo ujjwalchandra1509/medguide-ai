@@ -44,7 +44,7 @@ To use AI features, open **Settings** in the app and choose a provider and add i
 
 An optional `OPENFDA_API_KEY` may be configured in the server's `.env` file. It is never sent to the browser. Label lookup can use [openFDA's public Drug Label API](https://open.fda.gov/apis/drug/label/) without a key, subject to its rate limits. The app displays FDA interaction-section text only when an exact medication-name match is found; it does not infer a pairwise interaction or treat missing label information as evidence of safety. Dose notifications require browser permission and work only while the app is open.
 
-Nearby-place search and address geocoding require a server-side `GEOAPIFY_API_KEY`; configure it in `.env` as shown in `.env.example`. The key is not exposed to the browser.
+Nearby-place search and address geocoding use OpenStreetMap Nominatim and Overpass by default, so they work without an API key. Set an optional server-side `GEOAPIFY_API_KEY` in `.env` to use Geoapify instead. These public services may rate-limit requests; place coverage and role-specific phone numbers depend on the upstream listings.
 
 ## Run the tests
 
