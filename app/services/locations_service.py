@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -252,7 +253,7 @@ async def geocode_address(
         async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
             if TOMTOM_API_KEY:
                 resp = await client.get(
-                    f"{TOMTOM_SEARCH_URL}/geocode/{query.strip()}.json",
+                    f"{TOMTOM_SEARCH_URL}/geocode/{quote(query.strip(), safe='')}.json",
                     params={"key": TOMTOM_API_KEY, "limit": 5},
                 )
                 resp.raise_for_status()
