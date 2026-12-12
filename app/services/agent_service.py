@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import httpx
+
 from app.database import Database, db as default_db
+from app.config import GNANI_API_KEY, GNANI_STT_URL
+from app.providers.base import ProviderError
 from app.providers.base import LLMProvider, extract_json_object
 from app.services.locations_service import find_nearby_places
 from app.services.records_service import build_patient_context_text
@@ -199,6 +203,44 @@ async def process_voice_turn(
     database: Database = default_db,
 ) -> dict[str, Any]:
     """Listen to multilingual voice audio, transcribe/understand it, and reply in the same language."""
+    transcript: str | None = None
+    detected_language: str | None = None
+    if GNANI_API_KEY:
+        gnani_audio = {
+            "audio/ogg": ("voice.ogg", "audio/ogg"),
+            "audio/ogg;codecs=opus": ("voice.ogg", "audio/ogg"),
+            "audio/mp4": ("voice.m4a", "audio/mp4"),
+            "audio/aac": ("voice.aac", "audio/aac"),
+            "audio/mpeg": ("voice.mp3", "audio/mpeg"),
+            "audio/wav": ("voice.wav", "audio/wav"),
+            "audio/x-wav": ("voice.wav", "audio/wav"),
+            "audio/flac": ("voice.flac", "audio/flac"),
+        }
+        upload_name, upload_mime = gnani_audio.get(mime_type.lower(), ("", ""))
+        if not upload_name:
+            raise ProviderError(
+                "GNANI accepts OGG, M4A, AAC, MP3, WAV, and FLAC. This browser recorded an unsupported format; please try a browser that supports OGG audio.",
+                status_code=400,
+            )
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                response = await client.post(
+                    GNANI_STT_URL,
+                    headers={"X-API-Key-ID": GNANI_API_KEY},
+                    files={"audio_file": (upload_name, audio_bytes, upload_mime)},
+                    data={"model": "prisma-v3.0", "language_code": "indic-auto", "format": "codemix"},
+                )
+        except httpx.RequestError as exc:
+            raise ProviderError(f"Could not reach GNANI speech recognition: {exc}", status_code=502) from exc
+        if response.status_code >= 400:
+            detail = response.text[:500].replace(GNANI_API_KEY, "[REDACTED]")
+            raise ProviderError(f"GNANI speech recognition failed ({response.status_code}): {detail}", status_code=502)
+        result = response.json()
+        transcript = str(result.get("transcript") or "").strip()
+        detected_language = str(result.get("detected_language_code") or "").strip() or None
+        if not transcript:
+            raise ProviderError("GNANI could not detect speech in this recording. Please try again.", status_code=400)
+
     context_text, _ = build_patient_context_text("", database=database)
     recent_history = database.list_chat_messages(limit=6)
     history_lines = [f"{m['role'].upper()}: {m['content']}" for m in recent_history]
@@ -217,18 +259,32 @@ async def process_voice_turn(
         f"{context_text}\n\n"
         f"=== RECENT CONVERSATION ===\n"
         + ("\n".join(history_lines) if history_lines else "None")
-        + "\n\nTranscribe the user's voice recording into 'transcript' and answer it in 'reply_text' following the JSON schema."
+        + (
+            f"\n\nThe user's voice was transcribed by GNANI as ({detected_language or 'language auto-detected'}):\n{transcript}\n"
+            "Use this exact transcript in the 'transcript' field, then answer it in 'reply_text'."
+            if transcript
+            else "\n\nTranscribe the user's voice recording into 'transcript' and answer it in 'reply_text' following the JSON schema."
+        )
     )
 
-    raw = await provider.understand_audio(
-        audio_bytes=audio_bytes,
-        mime_type=mime_type,
-        prompt=prompt,
-        system_prompt=AGENT_SYSTEM_PROMPT,
-        json_mode=True,
-    )
+    if transcript:
+        raw = await provider.generate_text(
+            prompt=prompt,
+            system_prompt=AGENT_SYSTEM_PROMPT,
+            json_mode=True,
+        )
+    else:
+        raw = await provider.understand_audio(
+            audio_bytes=audio_bytes,
+            mime_type=mime_type,
+            prompt=prompt,
+            system_prompt=AGENT_SYSTEM_PROMPT,
+            json_mode=True,
+        )
     parsed = extract_json_object(raw)
-    transcript = str(parsed.get("transcript") or "").strip() or "[Voice message]"
+    transcript = transcript or str(parsed.get("transcript") or "").strip() or "[Voice message]"
+    if detected_language and not parsed.get("detected_language"):
+        parsed["detected_language"] = detected_language
     parsed, places = await _enrich_with_nearby_places(
         provider, parsed, latitude, longitude, preferred_language
     )

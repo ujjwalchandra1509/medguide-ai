@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import httpx
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 
-from app.config import UPLOADS_DIR, ensure_directories
-from app.database import db
+from app.config import SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
+from app.auth import UserContext, require_user
 from app.models import DoseLogRequest, ManualPrescriptionRequest, PrescriptionTextParseRequest
 from app.providers.factory import get_provider_for_request
 from app.services.drug_label_service import review_medication_labels
@@ -18,6 +19,7 @@ from app.services.prescription_service import (
     parse_prescription_document,
     parse_prescription_text,
 )
+from app.dependencies import get_user_database
 
 router = APIRouter(prefix="/api", tags=["prescriptions"])
 
@@ -31,15 +33,15 @@ ALLOWED_UPLOAD_MIMES = {
 
 
 @router.get("/prescriptions")
-def list_prescriptions(active_only: bool = False) -> dict:
-    return {"prescriptions": db.list_prescriptions(active_only=active_only)}
+def list_prescriptions(active_only: bool = False, database=Depends(get_user_database)) -> dict:
+    return {"prescriptions": database.list_prescriptions(active_only=active_only)}
 
 
 @router.post("/prescriptions")
-async def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict:
+async def create_manual_prescription(payload: ManualPrescriptionRequest, database=Depends(get_user_database)) -> dict:
     if not payload.medications:
         raise HTTPException(status_code=400, detail="Please include at least one medication.")
-    created = db.create_prescription_with_meds(
+    created = database.create_prescription_with_meds(
         prescription={
             "doctor_name": payload.doctor_name,
             "clinic_name": payload.clinic_name,
@@ -57,6 +59,8 @@ async def create_manual_prescription(payload: ManualPrescriptionRequest) -> dict
 @router.post("/prescriptions/upload")
 async def upload_and_parse_prescription(
     request: Request,
+    user: UserContext = Depends(require_user),
+    database=Depends(get_user_database),
     file: UploadFile = File(...),
     save: bool = Form(True),
 ) -> dict:
@@ -85,25 +89,32 @@ async def upload_and_parse_prescription(
     if len(file_bytes) > 15 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 15 MB).")
 
-    ensure_directories()
+    if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
+        raise HTTPException(status_code=503, detail="Supabase Storage is not configured.")
     safe_ext = Path(filename).suffix.lower() or ".bin"
-    stored_name = f"rx_{uuid.uuid4().hex[:12]}{safe_ext}"
-    stored_path = UPLOADS_DIR / stored_name
-    stored_path.write_bytes(file_bytes)
+    stored_name = f"{uuid.uuid4().hex}{safe_ext}"
+    stored_path = f"{user.user_id}/{stored_name}"
+    upload_url = f"{SUPABASE_URL}/storage/v1/object/prescriptions/{stored_path}"
+    try:
+        upload = httpx.post(upload_url, headers={"apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": f"Bearer {user.access_token}", "Content-Type": mime, "x-upsert": "false"}, content=file_bytes, timeout=30)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Could not reach Supabase Storage: {exc}") from exc
+    if upload.is_error:
+        raise HTTPException(status_code=502, detail=f"Could not store prescription in Supabase: {upload.text[:300]}")
 
-    provider = get_provider_for_request(request, db)
+    provider = get_provider_for_request(request, database)
     parsed = await parse_prescription_document(provider, file_bytes, mime)
     parsed["label_review"] = await review_medication_labels(parsed.get("medications") or [])
 
     if save and parsed.get("medications"):
-        saved = db.create_prescription_with_meds(
+        saved = database.create_prescription_with_meds(
             prescription={
                 "doctor_name": parsed.get("doctor_name", ""),
                 "clinic_name": parsed.get("clinic_name", ""),
                 "prescribed_date": parsed.get("prescribed_date", ""),
                 "diagnosis": parsed.get("diagnosis", ""),
                 "notes": parsed.get("notes", ""),
-                "file_path": str(stored_path),
+                "file_path": stored_path,
             },
             medications=parsed["medications"],
         )
@@ -123,14 +134,14 @@ async def upload_and_parse_prescription(
 
 
 @router.post("/prescriptions/parse-text")
-async def parse_text_prescription(payload: PrescriptionTextParseRequest, request: Request) -> dict:
+async def parse_text_prescription(payload: PrescriptionTextParseRequest, request: Request, database=Depends(get_user_database)) -> dict:
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Prescription text cannot be empty.")
-    provider = get_provider_for_request(request, db)
+    provider = get_provider_for_request(request, database)
     parsed = await parse_prescription_text(provider, payload.text)
     parsed["label_review"] = await review_medication_labels(parsed.get("medications") or [])
     if payload.save and parsed.get("medications"):
-        saved = db.create_prescription_with_meds(
+        saved = database.create_prescription_with_meds(
             prescription={
                 "doctor_name": parsed.get("doctor_name", ""),
                 "clinic_name": parsed.get("clinic_name", ""),
@@ -151,40 +162,40 @@ async def parse_text_prescription(payload: PrescriptionTextParseRequest, request
 
 
 @router.patch("/prescriptions/{prescription_id}/active")
-def set_prescription_active(prescription_id: int, is_active: bool = Query(...)) -> dict:
-    updated = db.toggle_prescription_active(prescription_id, is_active)
+def set_prescription_active(prescription_id: int, is_active: bool = Query(...), database=Depends(get_user_database)) -> dict:
+    updated = database.toggle_prescription_active(prescription_id, is_active)
     if not updated:
         raise HTTPException(status_code=404, detail="Prescription not found.")
     return {"ok": True, "id": prescription_id, "is_active": is_active}
 
 
 @router.delete("/prescriptions/{prescription_id}")
-def delete_prescription(prescription_id: int) -> dict:
-    deleted = db.delete_prescription(prescription_id)
+def delete_prescription(prescription_id: int, database=Depends(get_user_database)) -> dict:
+    deleted = database.delete_prescription(prescription_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Prescription not found.")
     return {"ok": True}
 
 
 @router.patch("/medications/{medication_id}/active")
-def set_medication_active(medication_id: int, is_active: bool = Query(...)) -> dict:
-    updated = db.toggle_medication_active(medication_id, is_active)
+def set_medication_active(medication_id: int, is_active: bool = Query(...), database=Depends(get_user_database)) -> dict:
+    updated = database.toggle_medication_active(medication_id, is_active)
     if not updated:
         raise HTTPException(status_code=404, detail="Medication not found.")
     return {"ok": True, "id": medication_id, "is_active": is_active}
 
 
 @router.get("/schedule")
-def get_schedule(target_date: str | None = Query(default=None)) -> dict:
+def get_schedule(target_date: str | None = Query(default=None), database=Depends(get_user_database)) -> dict:
     try:
-        return build_schedule_for_date(target_date_str=target_date, database=db)
+        return build_schedule_for_date(target_date_str=target_date, database=database)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
 
 
 @router.post("/schedule/dose")
-def log_medication_dose(payload: DoseLogRequest) -> dict:
-    log = db.log_dose(
+def log_medication_dose(payload: DoseLogRequest, database=Depends(get_user_database)) -> dict:
+    log = database.log_dose(
         medication_id=payload.medication_id,
         scheduled_date=payload.scheduled_date,
         scheduled_time=payload.scheduled_time,
@@ -195,8 +206,8 @@ def log_medication_dose(payload: DoseLogRequest) -> dict:
 
 
 @router.get("/schedule/export.ics")
-def export_schedule_ics() -> Response:
-    ics_content = generate_ics_calendar(database=db)
+def export_schedule_ics(database=Depends(get_user_database)) -> Response:
+    ics_content = generate_ics_calendar(database=database)
     return Response(
         content=ics_content,
         media_type="text/calendar",

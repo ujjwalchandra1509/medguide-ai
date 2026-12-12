@@ -30,7 +30,7 @@ def test_provider_factory_defaults_to_gemini_and_switches(tmp_path):
     db.init_db()
 
     p1 = get_active_provider(database=db)
-    assert isinstance(p1, OpenAIProvider)
+    assert isinstance(p1, GeminiProvider)
 
     db.update_settings({"ai_provider": "openai", "openai_api_key": "sk-abc"})
     p2 = get_active_provider(database=db)

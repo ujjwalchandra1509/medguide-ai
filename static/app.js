@@ -12,6 +12,10 @@ const state = {
   map: null,
   mapLayerGroup: null,
   alertedKeys: new Set(),
+  supabase: null,
+  session: null,
+  authMode: "signin",
+  appDataInitialized: false,
 };
 
 // ---- Helpers ----
@@ -56,6 +60,8 @@ function maskKeyLocal(key) {
 
 async function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers || {});
+  const token = state.session?.access_token;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   const resp = await fetch(url, { ...options, headers });
   const contentType = resp.headers.get("content-type") || "";
   const data = contentType.includes("application/json") ? await resp.json() : await resp.text();
@@ -64,6 +70,83 @@ async function apiFetch(url, options = {}) {
     throw new Error(detail);
   }
   return data;
+}
+
+function showAuthError(message) {
+  const el = $("auth-error");
+  el.textContent = message || "";
+  el.classList.toggle("hidden", !message);
+}
+
+function renderAuthState(session) {
+  const wasSignedIn = Boolean(state.session?.user);
+  const oldUserId = state.session?.user?.id;
+  const newUserId = session?.user?.id;
+  if (oldUserId && newUserId && oldUserId !== newUserId) {
+    state.appDataInitialized = false;
+    $("chat-messages").innerHTML = "";
+    $("prescriptions-list").innerHTML = "";
+    $("records-list")?.replaceChildren();
+    $("symptom-history-list").innerHTML = "";
+  }
+  state.session = session;
+  const signedIn = Boolean(session?.user);
+  $("auth-screen").classList.toggle("hidden", signedIn);
+  $("account-email").textContent = signedIn ? session.user.email || "Signed in" : "";
+  $("auth-signout").classList.toggle("hidden", !signedIn);
+  document.querySelectorAll(".app-shell > :not(#auth-screen)").forEach((el) => el.classList.toggle("hidden", !signedIn));
+  if (!signedIn) {
+    $("auth-password").value = "";
+    showAuthError("");
+  } else if (!wasSignedIn && !state.appDataInitialized) {
+    bootAppData();
+  }
+}
+
+async function initAuth() {
+  const config = await fetch("/api/config").then((r) => r.json());
+  if (!window.supabase?.createClient) throw new Error("Supabase client did not load. Check your internet connection.");
+  state.supabase = window.supabase.createClient(config.supabase_url, config.supabase_publishable_key, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+  const { data, error } = await state.supabase.auth.getSession();
+  if (error) throw error;
+  renderAuthState(data.session);
+  state.supabase.auth.onAuthStateChange((_event, session) => renderAuthState(session));
+
+  $("auth-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    showAuthError("");
+    const button = $("auth-submit");
+    button.disabled = true;
+    try {
+      const email = $("auth-email").value.trim();
+      const password = $("auth-password").value;
+      const result = state.authMode === "signup"
+        ? await state.supabase.auth.signUp({ email, password })
+        : await state.supabase.auth.signInWithPassword({ email, password });
+      if (result.error) throw result.error;
+      if (state.authMode === "signup" && !result.data.session) {
+        showAuthError("Account created. Check your email to confirm it, then sign in.");
+      }
+    } catch (error) {
+      showAuthError(error.message || "Could not sign in.");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("auth-mode-toggle").addEventListener("click", () => {
+    state.authMode = state.authMode === "signin" ? "signup" : "signin";
+    $("auth-submit").textContent = state.authMode === "signup" ? "Create account" : "Sign in";
+    $("auth-mode-toggle").textContent = state.authMode === "signup" ? "I already have an account" : "Create an account";
+    $("auth-password").autocomplete = state.authMode === "signup" ? "new-password" : "current-password";
+    showAuthError("");
+  });
+
+  $("auth-signout").addEventListener("click", async () => {
+    await state.supabase.auth.signOut();
+  });
 }
 
 function todayIso() {
@@ -202,9 +285,38 @@ function initTabs() {
 // ---- Settings ----
 async function loadSettings() {
   const s = await apiFetch("/api/settings");
-  const localCfg = getUserAiConfig();
-
   state.settings = { ...s };
+  const selector = $("ai-provider-select");
+  const available = new Set(s.available_providers || ["auto", "gemini", "openai"]);
+  [...selector.options].forEach((option) => { option.hidden = !available.has(option.value); });
+  selector.value = available.has(s.ai_provider) ? s.ai_provider : "auto";
+  $("sponsor-prune-status").textContent = s.prune_configured ? "Prune Gateway configured · selectable in AI route" : "Set PRUNE_API_KEY on the server to enable the medical prompt security gateway";
+  $("sponsor-featherless-status").textContent = s.featherless_configured ? "Featherless configured · open model route selectable in AI route" : "Set FEATHERLESS_API_KEY on the server to enable open-source model inference";
+  $("sponsor-gnani-status").textContent = s.gnani_configured ? "GNANI credentials and REST endpoints configured" : s.gnani_token_present ? "GNANI token saved; access key, certificate, and approved upload/status endpoints still needed" : "GNANI token, access key, certificate, and approved endpoints needed";
+  const cyberwaveStatus = $("sponsor-cyberwave-status");
+  cyberwaveStatus.textContent = "Checking Cyberwave workspace API…";
+  apiFetch("/api/cyberwave/status")
+    .then((result) => {
+      cyberwaveStatus.textContent = result.message;
+      if (result.assets_count !== undefined) cyberwaveStatus.textContent += ` ${result.assets_count} assets available.`;
+    })
+    .catch(() => { cyberwaveStatus.textContent = "Cyberwave API status unavailable."; });
+  if (!selector.dataset.bound) {
+    selector.dataset.bound = "true";
+    selector.addEventListener("change", async () => {
+      selector.disabled = true;
+      try {
+        const result = await apiFetch("/api/settings", {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ai_provider: selector.value }),
+        });
+        state.settings = { ...state.settings, ...result };
+      } catch (error) {
+        alert(`Could not change AI route: ${error.message}`);
+        selector.value = state.settings.ai_provider;
+      } finally { selector.disabled = false; }
+    });
+  }
 }
 
 function showSettingsFeedback(msg, isOk) {
@@ -458,7 +570,8 @@ async function sendVoiceAudio(blob) {
   $("voice-status-text").textContent = "Processing voice in your language...";
 
   const form = new FormData();
-  form.append("audio", blob, "voice.webm");
+  const audioExt = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm";
+  form.append("audio", blob, `voice.${audioExt}`);
   if (state.coords) {
     form.append("latitude", String(state.coords.lat));
     form.append("longitude", String(state.coords.lon));
@@ -508,9 +621,9 @@ async function toggleVoiceRecording() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const preferredMime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
+    const supportedMime = ["audio/ogg;codecs=opus", "audio/ogg", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"]
+      .find((mime) => MediaRecorder.isTypeSupported(mime));
+    const preferredMime = supportedMime || "";
     const recorder = new MediaRecorder(stream, { mimeType: preferredMime });
     state.audioChunks = [];
     state.mediaRecorder = recorder;
@@ -568,6 +681,7 @@ async function loadSchedule() {
   if (reminderError) reminderError.classList.add("hidden");
 
   const s = data.summary;
+  renderPillboxTwin(data.slots || [], data.date);
   if ($("schedule-stats")) {
     $("schedule-stats").innerHTML = `
     <span class="stat-pill">Total: <strong>${s.total}</strong></span>
@@ -638,6 +752,24 @@ async function loadSchedule() {
     }
     checkDueAlerts(data.slots);
   }
+}
+
+function renderPillboxTwin(slots, scheduleDate) {
+  const grid = $("pillbox-compartments");
+  const stateBadge = $("pillbox-twin-state");
+  const dueCount = slots.filter((slot) => slot.status === "due_now").length;
+  stateBadge.textContent = dueCount ? `${dueCount} compartment alert${dueCount === 1 ? "" : "s"}` : "Twin synced · " + scheduleDate;
+  stateBadge.className = dueCount ? "badge badge-warn" : "badge badge-info";
+  if (!slots.length) {
+    grid.innerHTML = `<p class="muted small">No dose events to simulate. Add a prescription to populate the virtual pillbox.</p>`;
+    return;
+  }
+  grid.innerHTML = slots.map((slot, index) => {
+    const compartment = String(index + 1).padStart(2, "0");
+    const visualState = slot.status === "due_now" ? "due" : ["taken", "skipped"].includes(slot.status) ? slot.status : "";
+    const alertText = slot.status === "due_now" ? "Alert · dose due" : slot.status.replace("_", " ");
+    return `<div class="pillbox-compartment ${visualState}"><strong>Compartment ${compartment} · ${escapeHtml(slot.scheduled_time)}</strong><span>${escapeHtml(slot.name)} ${escapeHtml(slot.dosage || "")}</span><span>${escapeHtml(alertText)}</span></div>`;
+  }).join("");
 }
 
 async function logDose(slot, status) {
@@ -1350,6 +1482,20 @@ function initNotifications() {
 
 // ---- Boot ----
 async function boot() {
+  try {
+    await initAuth();
+  } catch (err) {
+    showAuthError(`Authentication setup failed: ${err.message}`);
+    console.error("Auth setup error:", err);
+    return;
+  }
+  if (!state.session) return;
+  bootAppData();
+}
+
+async function bootAppData() {
+  if (state.appDataInitialized) return;
+  state.appDataInitialized = true;
   initTabs();
   initSettingsModal();
   initAssistant();

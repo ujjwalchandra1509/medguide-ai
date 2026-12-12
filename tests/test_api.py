@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import db
+from app.auth import UserContext, require_user
+from app.dependencies import get_user_database
 from app.main import app
 from app.providers.base import LLMProvider
 
@@ -96,15 +98,23 @@ class FakeMultilingualProvider(LLMProvider):
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "db_path", tmp_path / "api_test.db")
+    monkeypatch.setattr("app.services.agent_service.GNANI_API_KEY", "")
     db.init_db()
+    async def fake_require_user(_request):
+        return UserContext(user_id="api-test-user", access_token="test-access-token")
+
+    monkeypatch.setattr("app.main.require_user", fake_require_user)
+    app.dependency_overrides[require_user] = lambda: UserContext(user_id="api-test-user", access_token="test-access-token")
+    app.dependency_overrides[get_user_database] = lambda: db
     with TestClient(app) as c:
         yield c
+    app.dependency_overrides.clear()
 
 
 def test_health_and_settings_endpoints(client):
     res = client.get("/api/health")
     assert res.status_code == 200
-    assert res.json()["active_provider"] == "openai"
+    assert res.json()["status"] == "ok"
 
     put_res = client.put(
         "/api/settings",
@@ -269,8 +279,12 @@ def test_uploaded_prescription_includes_openfda_label_review(client, tmp_path, m
         lambda _req, _db: FakeMultilingualProvider(),
     )
     monkeypatch.setattr("app.routers.prescriptions.review_medication_labels", fake_label_review)
-    monkeypatch.setattr("app.routers.prescriptions.UPLOADS_DIR", tmp_path)
-    monkeypatch.setattr("app.routers.prescriptions.ensure_directories", lambda: None)
+
+    class FakeUploadResponse:
+        is_error = False
+        text = ""
+
+    monkeypatch.setattr("app.routers.prescriptions.httpx.post", lambda *_args, **_kwargs: FakeUploadResponse())
 
     response = client.post(
         "/api/prescriptions/upload",
@@ -283,3 +297,50 @@ def test_uploaded_prescription_includes_openfda_label_review(client, tmp_path, m
     assert body["saved"] is False
     assert body["label_review"]["provider"] == "openFDA"
     assert body["parsed"]["label_review"]["status"] == "not_confirmed"
+
+
+def test_protected_api_rejects_missing_session():
+    with TestClient(app) as unauthenticated_client:
+        response = unauthenticated_client.get("/api/settings")
+    assert response.status_code == 401
+
+
+def test_cyberwave_status_uses_server_key_without_returning_it(client, monkeypatch):
+    from app.routers import cyberwave
+
+    monkeypatch.setattr(cyberwave, "CYBERWAVE_API_KEY", "test-cyberwave-secret")
+    requests = []
+
+    class FakeResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return [{"id": "asset-1"}]
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, url, headers):
+            requests.append((url, headers))
+            return FakeResponse()
+
+    monkeypatch.setattr(cyberwave.httpx, "AsyncClient", FakeAsyncClient)
+    response = client.get("/api/cyberwave/status")
+    assert response.status_code == 200
+    assert response.json() == {
+        "configured": True,
+        "connected": True,
+        "message": "Cyberwave workspace API connected.",
+        "assets_count": 1,
+    }
+    assert requests[0][0] == "https://api.cyberwave.com/api/v1/assets/"
+    assert requests[0][1]["Authorization"] == "Bearer test-cyberwave-secret"
+    assert "test-cyberwave-secret" not in response.text

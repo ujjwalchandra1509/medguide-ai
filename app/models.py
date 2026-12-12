@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class SettingsUpdateRequest(BaseModel):
-    ai_provider: Literal["gemini", "openai"] | None = None
+    ai_provider: Literal["auto", "gemini", "openai", "prune", "featherless"] | None = None
     gemini_api_key: str | None = None
     gemini_model: str | None = None
     openai_api_key: str | None = None
@@ -16,7 +16,7 @@ class SettingsUpdateRequest(BaseModel):
 
 
 class SettingsTestRequest(BaseModel):
-    provider: Literal["gemini", "openai"]
+    provider: Literal["gemini", "openai", "prune", "featherless"]
     api_key: str | None = None
     model: str | None = None
 

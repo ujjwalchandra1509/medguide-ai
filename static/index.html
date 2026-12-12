@@ -20,6 +20,23 @@
   </div>
 
   <div class="app-shell">
+    <section id="auth-screen" class="auth-screen">
+      <div class="auth-card">
+        <div class="brand-icon auth-brand-icon" aria-hidden="true">+</div>
+        <h1>Welcome to MedGuide AI</h1>
+        <p class="muted">Sign in to securely access your personal health information.</p>
+        <form id="auth-form" class="stack">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required />
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" autocomplete="current-password" minlength="6" required />
+          <p id="auth-error" class="auth-error hidden" role="alert"></p>
+          <button id="auth-submit" class="btn btn-primary full-width" type="submit">Sign in</button>
+          <button id="auth-mode-toggle" class="btn btn-outline full-width" type="button">Create an account</button>
+        </form>
+        <p class="muted small auth-note">Your health records are private to your account.</p>
+      </div>
+    </section>
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
@@ -42,7 +59,7 @@
         </div>
       </div>
 
-      <div class="topbar-actions"></div>
+      <div class="topbar-actions"><label class="muted small" for="ai-provider-select">AI route</label><select id="ai-provider-select" class="input-sm" aria-label="AI provider"><option value="auto">Automatic</option><option value="prune">Prune Gateway</option><option value="featherless">Featherless</option><option value="gemini">Gemini</option><option value="openai">OpenAI compatible</option></select><span id="account-email" class="muted small"></span><button id="auth-signout" class="btn btn-outline btn-sm hidden" type="button">Sign out</button></div>
     </header>
 
     <!-- In-app Dose Due Reminder Banner -->
@@ -163,7 +180,13 @@
           <div id="schedule-stats" class="stats-row"></div>
           <div id="daily-schedule-list" class="schedule-list"></div>
         </div>
-
+        <div class="card cyberwave-card">
+          <div class="row-between wrap">
+            <div><h2>Cyberwave Smart Pillbox · Digital Twin</h2><p class="muted small">Live schedule simulation: due doses light up their pillbox compartments.</p></div>
+            <span id="pillbox-twin-state" class="badge badge-info">Twin ready</span>
+          </div>
+          <div id="pillbox-compartments" class="pillbox-grid"><p class="muted small">Loading today's virtual pillbox…</p></div>
+        </div>
         <div class="two-col-grid">
           <!-- Left: Add Prescription -->
           <div class="card">
@@ -310,12 +333,28 @@
       </section>
     </main>
 
+    <section class="sponsor-board card" aria-label="Hackathon sponsor integrations">
+      <div class="row-between wrap"><div><h2>Sponsor integrations &amp; build tracks</h2><p class="muted small">MedGuide is built to demonstrate the event partners. Configure private API credentials on the server before enabling paid services.</p></div><span class="badge badge-info">Hackathon build</span></div>
+      <div class="sponsor-grid">
+        <a class="sponsor-tile" href="https://cyberwave.com/technology/components/apis" target="_blank" rel="noopener"><strong>Cyberwave · Platinum</strong><span id="sponsor-cyberwave-status">Schedule-driven pillbox simulation · checking workspace API…</span></a>
+        <a class="sponsor-tile" href="https://www.withprune.com/docs" target="_blank" rel="noopener"><strong>Prune · Gold</strong><span id="sponsor-prune-status">Gateway route available when PRUNE_API_KEY is configured</span></a>
+        <a class="sponsor-tile" href="https://getargosx.com/test?tier=hybrid" target="_blank" rel="noopener"><strong>ArgosX · Gold</strong><span>Run the free live-app scan and submit for Most Secure Build</span></a>
+        <a class="sponsor-tile" href="https://featherless.ai/docs/quickstart-guide" target="_blank" rel="noopener"><strong>Featherless AI</strong><span id="sponsor-featherless-status">Open model route available when FEATHERLESS_API_KEY is configured</span></a>
+        <a class="sponsor-tile" href="https://teamski.in/hackathons" target="_blank" rel="noopener"><strong>Teamski &amp; Graphify</strong><span>Connect GitHub with Teamski and map/review this codebase with Graphify</span></a>
+        <a class="sponsor-tile" href="https://livefolio.me/" target="_blank" rel="noopener"><strong>Livefolio &amp; Fueler · Gold</strong><span>Publish the live demo and project proof-of-work on both</span></a>
+        <a class="sponsor-tile" href="https://gnani-ai.github.io/API-service/" target="_blank" rel="noopener"><strong>GNANI Voice API</strong><span id="sponsor-gnani-status">Indian language speech track · credentials and certificate required</span></a>
+        <a class="sponsor-tile" href="https://resumefit.org/" target="_blank" rel="noopener"><strong>ResumeFit</strong><span>Use the post-event Pro trial to tailor your project resume</span></a>
+        <div class="sponsor-tile"><strong>Sasthi Infotech · Buildory · Campus Karma · Adaption</strong><span>Check the hackathon Discord for announced problem tracks and mini-bounties</span></div>
+      </div>
+    </section>
+
     <footer class="footer">
       <span>MedGuide AI provides informational medication and health guidance. Always consult a qualified physician in urgent situations.</span>
     </footer>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

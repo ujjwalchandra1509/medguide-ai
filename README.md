@@ -1,55 +1,56 @@
 # MedGuide AI
 
-MedGuide AI is a web app that helps people keep track of prescriptions and health information. It can turn a prescription into a medicine schedule, organize health records, offer AI-assisted information about symptoms, and find nearby clinics, hospitals, or pharmacies.
+MedGuide AI is a multilingual prescription and health information assistant built with FastAPI, Supabase Auth and Postgres/Storage, and selectable AI providers. It helps users organize prescriptions and health records, understand symptom information, and find nearby clinics, hospitals, and pharmacies.
 
-The app runs locally and saves its records in a SQLite database on your computer. It uses FastAPI for the server and a simple browser interface. AI guidance is available through Google Gemini or the OpenRouter-compatible provider.
+## Features
 
-## What it can do
+- Parse prescription images, PDFs, or text into medicine schedules.
+- Track doses as taken or skipped, with browser reminders while the page is open and `.ics` calendar export.
+- Review official openFDA drug label interaction sections for exact medication-name matches. This is label text, not a pairwise or comprehensive interaction checker; missing information is not evidence of safety.
+- Save account-scoped profiles, prescriptions, records, symptoms, and chat history in Supabase.
+- Accept multilingual voice input, with GNANI Prisma v3 transcription when configured, and read responses aloud in the browser.
+- Find nearby care using OpenStreetMap by default, or optional Geoapify.
+- Use Gemini, OpenRouter, Prune Gateway, or Featherless for AI responses.
+- Simulate due-dose alerts in a Cyberwave-inspired pillbox. The current simulation does not control a physical dispenser; the Cyberwave workspace API connection status is shown in the sponsor board.
 
-- Read a prescription image or PDF, or let you enter medicine details yourself.
-- Create a daily medicine schedule and track doses as taken or skipped.
-- Receive browser reminders while the app is open and review taken-on-time versus late doses.
-- Review official openFDA drug-interaction label sections for each prescribed medicine. This is label text only, not a pairwise or comprehensive interaction checker; missing information must not be interpreted as safe.
-- Save a patient profile, medical records, and symptom notes.
-- Use your health information to provide AI-assisted symptom guidance and highlight possible concerns.
-- Accept voice input and read responses aloud in the browser.
-- Find nearby clinics, hospitals, and pharmacies using a map.
-
-## Run it locally
+## Setup and run
 
 You need Python 3.10 or later.
 
-1. Create and activate a virtual environment:
+1. Run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor. It creates account-scoped tables, row-level security policies, and a private prescription upload bucket.
+2. Configure Supabase Auth with the app URL and allowed redirect URLs, including `http://127.0.0.1:8000` for local development. Enable email/password sign-in. If email confirmation is enabled, users must confirm their address before signing in.
+3. Create and activate a virtual environment, then install dependencies:
 
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   ```
-
-2. Install the dependencies:
-
-   ```powershell
    pip install -r requirements.txt
    ```
 
-3. Start the app:
+4. Copy `.env.example` to `.env` and configure any server-side API keys you want to use. Never commit `.env` or put a Supabase service-role key in the browser or this project.
+5. Start the app and open [http://127.0.0.1:8000](http://127.0.0.1:8000):
 
    ```powershell
    python run.py
    ```
 
-4. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
+## Provider and sponsor configuration
 
-To use the OpenRouter provider, set `AI_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in the server `.env` file using `.env.example` as a guide, then restart the app. A server environment key takes precedence over any older key saved in the local database. Never commit API keys.
+- `AI_PROVIDER=auto` prefers Prune, then Featherless, then Gemini when the relevant server key is configured. OpenRouter (`AI_PROVIDER=openai`) remains selectable through Settings.
+- Set `PRUNE_API_KEY` to enable Prune Gateway for text generation. Requests include a MedGuide feature identifier and signed-in customer ID.
+- Set `FEATHERLESS_API_KEY` to enable the default Qwen model through Featherless.
+- Set `GNANI_API_KEY` to enable Prisma v3 speech-to-text. MedGuide uses automatic Indic language detection at `https://api.vachana.ai/stt/v3`. GNANI supports up to 30 seconds of WAV, MP3, OGG, FLAC, AAC, or M4A audio; the browser prefers OGG where supported.
+- Set `CYBERWAVE_API_KEY` to check the workspace API from the backend. The key is never sent to browser code.
+- `OPENFDA_API_KEY` is optional and remains server-side. Label lookup may also work without one, subject to public rate limits.
+- `GEOAPIFY_API_KEY` is optional; OpenStreetMap Nominatim and Overpass are used when it is absent.
+- ArgosX scanning, Teamski/Graphify repository connection, and Livefolio/Fueler publication require their event accounts and a deployed app/repository; the sponsor board links to those destinations.
 
-An optional `OPENFDA_API_KEY` may be configured in the server's `.env` file. It is never sent to the browser. Label lookup can use [openFDA's public Drug Label API](https://open.fda.gov/apis/drug/label/) without a key, subject to its rate limits. The app displays FDA interaction-section text only when an exact medication-name match is found; it does not infer a pairwise interaction or treat missing label information as evidence of safety. Dose notifications require browser permission and work only while the app is open.
+Set Supabase Auth's site and redirect URLs to the deployed app when deploying. Set environment variables in the deployment platform rather than committing secrets.
 
-Nearby-place search and address geocoding use OpenStreetMap Nominatim and Overpass by default, so they work without an API key. Set an optional server-side `GEOAPIFY_API_KEY` in `.env` to use Geoapify instead. These public services may rate-limit requests; place coverage and role-specific phone numbers depend on the upstream listings.
-
-## Run the tests
+## Tests
 
 ```powershell
-python -m pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt
 python -m pytest -v
 ```
 

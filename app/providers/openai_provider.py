@@ -20,9 +20,12 @@ class OpenAIProvider(LLMProvider):
 
     name = "openai"
 
-    def __init__(self, api_key: str, model: str = "openrouter/free") -> None:
+    def __init__(self, api_key: str, model: str = "openrouter/free", base_url: str = OPENAI_CHAT_URL, provider_name: str = "openai", extra_headers: dict[str, str] | None = None) -> None:
         self.api_key = api_key.strip()
         self.model = model.strip() or "openrouter/free"
+        self.base_url = base_url.rstrip("/")
+        self.name = provider_name
+        self.extra_headers = extra_headers or {}
 
     def _ensure_key(self) -> None:
         if not self.api_key:
@@ -49,10 +52,11 @@ class OpenAIProvider(LLMProvider):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
+            **self.extra_headers,
         }
         try:
             async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-                resp = await client.post(OPENAI_CHAT_URL, headers=headers, json=payload)
+                resp = await client.post(self.base_url, headers=headers, json=payload)
         except httpx.RequestError as exc:
             msg = str(exc).replace(self.api_key, "[REDACTED]") if self.api_key else str(exc)
             raise ProviderError(f"Network error contacting OpenAI API: {msg}", status_code=502) from exc
@@ -145,6 +149,11 @@ class OpenAIProvider(LLMProvider):
         system_prompt: str = "",
         json_mode: bool = False,
     ) -> str:
+        if self.name in {"prune", "featherless"}:
+            raise ProviderError(
+                f"{self.name.title()} is configured for text generation. Select Gemini/OpenAI for voice until GNANI Voice credentials are configured.",
+                status_code=400,
+            )
         self._ensure_key()
         normalized_mime = clean_mime_type(mime_type, default="audio/webm")
         ext_map = {
@@ -160,8 +169,8 @@ class OpenAIProvider(LLMProvider):
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
                 resp = await client.post(
-                    OPENAI_TRANSCRIBE_URL,
-                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    self.base_url.rsplit("/chat/completions", 1)[0] + "/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {self.api_key}", **self.extra_headers},
                     files={"file": (f"voice.{ext}", audio_bytes, normalized_mime)},
                     data={"model": "whisper-1", "response_format": "verbose_json"},
                 )
