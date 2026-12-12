@@ -286,26 +286,6 @@ function initTabs() {
 async function loadSettings() {
   const s = await apiFetch("/api/settings");
   state.settings = { ...s };
-  const selector = $("ai-provider-select");
-  const available = new Set(s.available_providers || ["openai"]);
-  [...selector.options].forEach((option) => { option.hidden = !available.has(option.value); });
-  selector.value = available.has(s.ai_provider) ? s.ai_provider : "auto";
-  if (!selector.dataset.bound) {
-    selector.dataset.bound = "true";
-    selector.addEventListener("change", async () => {
-      selector.disabled = true;
-      try {
-        const result = await apiFetch("/api/settings", {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ai_provider: selector.value }),
-        });
-        state.settings = { ...state.settings, ...result };
-      } catch (error) {
-        alert(`Could not change AI route: ${error.message}`);
-        selector.value = state.settings.ai_provider;
-      } finally { selector.disabled = false; }
-    });
-  }
 }
 
 function showSettingsFeedback(msg, isOk) {
